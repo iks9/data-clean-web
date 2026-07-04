@@ -10,7 +10,10 @@ const http = axios.create({
 http.interceptors.response.use((response) => {
   const body = response.data
   if (body && body.code && body.code !== 200) {
-    return Promise.reject(new Error(body.message || '请求失败'))
+    const err = new Error(body.message || '请求失败')
+    err.errorCode = body.errorCode
+    err.statusCode = body.code
+    return Promise.reject(err)
   }
   return body.data
 }, (error) => {
@@ -20,7 +23,10 @@ http.interceptors.response.use((response) => {
   if (!error.response) {
     return Promise.reject(new Error('无法连接后端服务，请确认 SpringBoot 已启动'))
   }
-  return Promise.reject(new Error(error.response.data?.message || '服务异常，请稍后重试'))
+  const err = new Error(error.response.data?.message || '服务异常，请稍后重试')
+  err.errorCode = error.response.data?.errorCode
+  err.statusCode = error.response.status
+  return Promise.reject(err)
 })
 
 export const api = {

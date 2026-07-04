@@ -25,29 +25,29 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException.class
     })
     public org.springframework.http.ResponseEntity<ApiResponse<String>> handleBadRequest(Exception ex) {
-        return build(HttpStatus.BAD_REQUEST, friendlyMessage(ex));
+        return build(HttpStatus.BAD_REQUEST, "BAD_REQUEST", friendlyMessage(ex));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public org.springframework.http.ResponseEntity<ApiResponse<String>> handleMaxUpload(MaxUploadSizeExceededException ex) {
-        return build(HttpStatus.BAD_REQUEST, "文件过大，请上传 50MB 以内的 Excel 或 CSV 文件");
+        return build(HttpStatus.BAD_REQUEST, "UPLOAD_TOO_LARGE", "文件过大，请上传 50MB 以内的 Excel 或 CSV 文件");
     }
 
     @ExceptionHandler(IOException.class)
     public org.springframework.http.ResponseEntity<ApiResponse<String>> handleIo(IOException ex) {
         log.warn("文件处理异常", ex);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "文件读写失败，请检查文件是否被占用或上传目录是否可写");
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "FILE_IO_ERROR", "文件读写失败，请检查文件是否被占用或上传目录是否可写");
     }
 
     @ExceptionHandler(Exception.class)
     public org.springframework.http.ResponseEntity<ApiResponse<String>> handle(Exception ex) {
         log.error("系统异常", ex);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "系统处理失败，请稍后重试或查看后端日志");
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "SYSTEM_ERROR", "系统处理失败，请稍后重试或查看后端日志");
     }
 
-    private org.springframework.http.ResponseEntity<ApiResponse<String>> build(HttpStatus status, String message) {
+    private org.springframework.http.ResponseEntity<ApiResponse<String>> build(HttpStatus status, String errorCode, String message) {
         return org.springframework.http.ResponseEntity.status(status)
-                .body(ApiResponse.fail(status.value(), message));
+                .body(ApiResponse.fail(status.value(), errorCode, message));
     }
 
     private String friendlyMessage(Exception ex) {
