@@ -17,12 +17,13 @@ Data-clean-web
 - 前端：Vue 3、Vite、Element Plus、ECharts、Axios
 - 数据库：MySQL 8，账号和密码通过 `DB_USERNAME`、`DB_PASSWORD` 环境变量配置
 - 文件处理：支持 `.csv`、`.xlsx`、`.xls`
+- 文件元数据：上传时可填写业务分类、业务来源和标签，文件列表与顶部搜索均支持这些信息
 
 ## 核心功能
 
 - 首页概览：文件总数、今日上传、数据总行数、异常数据、文件类型占比、质量概览、趋势图、字段统计。
-- 文件上传：支持 Excel/CSV 上传，自动解析字段、行数、缺失值、重复值。
-- 文件管理：支持单文件预览、分析、报告、导出、删除。
+- 文件上传：支持 Excel/CSV 上传，自动解析字段、行数、缺失值、重复值，并可保存业务分类、业务来源和标签。
+- 文件管理：支持单文件预览、分析、报告、导出、删除，列表中展示业务信息，搜索可按文件名、类型、分类、来源、标签匹配。
 - 批量操作：支持多选文件后批量导出 ZIP、批量删除、清空选择。
 - 数据预览：支持分页查看，适合较大文件手动检查。
 - 数据清洗：支持空格处理、不可见字符清理、全角转半角、日期标准化、数字/金额标准化、多分隔符统一、缺失值填充、重复行删除。
@@ -113,8 +114,8 @@ C:\Users\MI\Desktop\Data-clean-test-data
 
 ```text
 GET    /api/dashboard
-GET    /api/files
-POST   /api/files/upload
+GET    /api/files?keyword=关键词
+POST   /api/files/upload    multipart: file，可选 businessCategory/businessSource/tags
 GET    /api/files/{id}/preview
 POST   /api/files/{id}/clean
 GET    /api/files/{id}/analysis
