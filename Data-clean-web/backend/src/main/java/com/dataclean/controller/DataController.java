@@ -3,6 +3,7 @@ package com.dataclean.controller;
 import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanTemplateRequest;
+import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.service.DataService;
@@ -102,6 +103,20 @@ public class DataController {
     @PostMapping("/files/{id}/clean")
     public ApiResponse<Map<String, Object>> clean(@PathVariable Long id, @RequestBody CleanRequest request) throws Exception {
         return ApiResponse.ok(dataService.clean(id, request));
+    }
+
+    @GetMapping("/files/{id}/clean/issues")
+    public ApiResponse<List<CleanIssueRecord>> cleanIssues(@PathVariable Long id) {
+        return ApiResponse.ok(dataService.cleanIssues(id));
+    }
+
+    @GetMapping("/files/{id}/clean/issues/export")
+    public ResponseEntity<byte[]> exportCleanIssues(@PathVariable Long id) throws Exception {
+        byte[] bytes = dataService.exportCleanIssues(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(dataService.exportCleanIssuesFileName(id), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
     }
 
     @GetMapping("/files/{id}/analysis")

@@ -63,5 +63,6 @@ export const api = {
   report: (id) => http.get(`/files/${id}/report`),
   exportUrl: (id) => `${API_BASE}/files/${id}/export`,
   batchExportUrl: (ids) => `${API_BASE}/files/export/batch?${ids.map(id => `ids=${encodeURIComponent(id)}`).join('&')}`,
+  cleanIssuesExportUrl: (id) => `${API_BASE}/files/${id}/clean/issues/export`,
   reportExportUrl: (id) => `${API_BASE}/files/${id}/report/export`
 }

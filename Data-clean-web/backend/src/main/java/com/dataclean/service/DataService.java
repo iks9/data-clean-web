@@ -5,11 +5,13 @@ import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.CleanRuleTemplate;
+import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.DataRow;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.entity.UserAccount;
 import com.dataclean.repository.CleanRuleTemplateRepository;
+import com.dataclean.repository.CleanIssueRecordRepository;
 import com.dataclean.repository.DataFileRepository;
 import com.dataclean.repository.DataRowRepository;
 import com.dataclean.repository.OperationLogRepository;
@@ -65,6 +67,7 @@ public class DataService {
     private final UserAccountRepository userRepository;
     private final OperationLogRepository operationLogRepository;
     private final CleanRuleTemplateRepository templateRepository;
+    private final CleanIssueRecordRepository issueRepository;
     private final AuthTokenService tokenService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -82,12 +85,13 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, AuthTokenService tokenService) {
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
         this.rowRepository = rowRepository;
         this.userRepository = userRepository;
         this.operationLogRepository = operationLogRepository;
         this.templateRepository = templateRepository;
+        this.issueRepository = issueRepository;
         this.tokenService = tokenService;
     }
 
@@ -465,6 +469,7 @@ public class DataService {
     @Transactional
     public void deleteFile(Long fileId) throws IOException {
         DataFile file = ownedFile(fileId);
+        issueRepository.deleteByFileId(fileId);
         rowRepository.deleteByFileId(fileId);
         fileRepository.deleteById(fileId);
         if (file.getStoragePath() != null && !file.getStoragePath().startsWith("demo/")) {
@@ -558,15 +563,18 @@ public class DataService {
         List<DataRow> dbRows = rowRepository.findByFileIdOrderByRowIndexAsc(fileId);
         Set<String> seen = new HashSet<String>();
         List<Map<String, String>> cleaned = new ArrayList<Map<String, String>>();
+        List<CleanIssueRecord> issues = new ArrayList<CleanIssueRecord>();
         int duplicates = 0;
         int filled = 0;
         int emptyRows = 0;
         int normalizedDates = 0;
         int normalizedNumbers = 0;
+        issueRepository.deleteByFileId(fileId);
         for (DataRow dbRow : dbRows) {
             Map<String, String> row = jsonToMap(dbRow.getRowJson());
             if (request.isRemoveEmptyRows() && isEmptyRow(row)) {
                 emptyRows++;
+                issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "EMPTY_ROW", null, null, null, row, "删除全空行"));
                 continue;
             }
             Map<String, String> next = new LinkedHashMap<String, String>();
@@ -576,7 +584,8 @@ public class DataService {
                     continue;
                 }
                 String fieldType = cleanFieldType(request.getDefaultFieldType());
-                String value = entry.getValue();
+                String originalValue = entry.getValue();
+                String value = originalValue;
                 if (request.isRemoveInvisibleChars() && value != null) {
                     value = removeInvisibleChars(value);
                 }
@@ -617,10 +626,14 @@ public class DataService {
                     filled++;
                 }
                 next.put(entry.getKey(), value);
+                if (!Objects.equals(originalValue, value)) {
+                    issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "FIELD_CHANGED", entry.getKey(), originalValue, value, row, "字段清洗变更"));
+                }
             }
             String sign = mapper.writeValueAsString(next);
             if (request.isRemoveDuplicates() && seen.contains(sign)) {
                 duplicates++;
+                issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "DUPLICATE_ROW", null, null, null, row, "删除重复行"));
                 continue;
             }
             seen.add(sign);
@@ -634,6 +647,7 @@ public class DataService {
         file.setMissingCells(countMissing(cleaned));
         file.setStatus("清洗完成");
         fileRepository.save(file);
+        issueRepository.saveAll(issues);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -642,10 +656,57 @@ public class DataService {
         result.put("filledBlanks", filled);
         result.put("normalizedDates", normalizedDates);
         result.put("normalizedNumbers", normalizedNumbers);
+        result.put("issueCount", issues.size());
         result.put("cleanRows", cleaned.size());
         result.put("rules", request);
         recordAudit("CLEAN_FILE", "FILE", fileId, "清洗文件：" + file.getFileName());
         return result;
+    }
+
+    public List<CleanIssueRecord> cleanIssues(Long fileId) {
+        DataFile file = ownedFile(fileId);
+        return issueRepository.findTop500ByFileIdAndOwnerUsernameOrderByCreatedAtDesc(fileId, file.getOwnerUsername());
+    }
+
+    public byte[] exportCleanIssues(Long fileId) throws Exception {
+        DataFile file = ownedFile(fileId);
+        List<CleanIssueRecord> issues = issueRepository.findByFileIdAndOwnerUsernameOrderByRowIndexAscIdAsc(fileId, file.getOwnerUsername());
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF');
+        appendCsvLine(sb, Arrays.asList("rowIndex", "issueType", "fieldName", "originalValue", "cleanedValue", "detail", "rowJson"));
+        for (CleanIssueRecord issue : issues) {
+            appendCsvLine(sb, Arrays.asList(
+                    String.valueOf(issue.getRowIndex()),
+                    issue.getIssueType(),
+                    issue.getFieldName(),
+                    issue.getOriginalValue(),
+                    issue.getCleanedValue(),
+                    issue.getDetail(),
+                    issue.getRowJson()
+            ));
+        }
+        recordAudit("EXPORT_CLEAN_ISSUES", "FILE", fileId, "导出清洗问题记录：" + issues.size());
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public String exportCleanIssuesFileName(Long fileId) {
+        DataFile file = ownedFile(fileId);
+        return safeZipName(file.getFileName()) + "_clean_issues.csv";
+    }
+
+    private CleanIssueRecord cleanIssue(Long fileId, String ownerUsername, Integer rowIndex, String issueType, String fieldName, String originalValue, String cleanedValue, Map<String, String> row, String detail) throws Exception {
+        CleanIssueRecord issue = new CleanIssueRecord();
+        issue.setFileId(fileId);
+        issue.setOwnerUsername(ownerUsername);
+        issue.setRowIndex(rowIndex);
+        issue.setIssueType(issueType);
+        issue.setFieldName(fieldName);
+        issue.setOriginalValue(originalValue);
+        issue.setCleanedValue(cleanedValue);
+        issue.setRowJson(mapper.writeValueAsString(row));
+        issue.setDetail(detail);
+        issue.setCreatedAt(LocalDateTime.now());
+        return issue;
     }
 
     public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {

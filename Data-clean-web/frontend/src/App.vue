@@ -257,6 +257,7 @@
               <div class="form-row clean-actions">
                 <el-button type="primary" :loading="cleaning" @click="runClean">执行清洗</el-button>
                 <el-button @click="resetCleanRules">重置规则</el-button>
+                <el-button plain :disabled="!selectedFileId || !cleanResult.issueCount" @click="exportCleanIssues">导出问题记录</el-button>
               </div>
               </template>
             </Panel>
@@ -270,6 +271,7 @@
                 <div><span>缺失单元格</span><b>{{ selectedFile?.missingCells || 0 }}</b></div>
                 <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
                 <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
+                <div><span>问题记录</span><b>{{ cleanResult.issueCount ?? 0 }}</b></div>
               </div>
             </Panel>
           </div>
@@ -1007,6 +1009,14 @@ async function runClean() {
   } finally {
     cleaning.value = false
   }
+}
+
+function exportCleanIssues() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  window.open(api.cleanIssuesExportUrl(selectedFileId.value), '_blank')
 }
 
 async function loadCleanTemplates() {
