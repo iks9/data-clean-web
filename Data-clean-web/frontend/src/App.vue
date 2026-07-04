@@ -585,7 +585,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -615,6 +615,7 @@ const isLoggedIn = ref(Boolean(localStorage.getItem('authToken')))
 const authMode = ref('login')
 const authLoading = ref(false)
 const keyword = ref('')
+let searchTimer = null
 const dashboard = ref({})
 const files = ref([])
 const selectedFileRows = ref([])
@@ -708,8 +709,7 @@ const pageSubtitle = computed(() => {
   return map[active.value]
 })
 const filteredFiles = computed(() => {
-  if (!keyword.value) return files.value
-  return files.value.filter(f => f.fileName?.toLowerCase().includes(keyword.value.toLowerCase()))
+  return files.value
 })
 const selectedFile = computed(() => files.value.find(f => f.id === selectedFileId.value))
 const dimensionFields = computed(() => {
@@ -852,13 +852,17 @@ function logout() {
 
 async function refreshAll() {
   dashboard.value = await api.dashboard()
-  files.value = await api.files()
+  await loadFiles()
+  await nextTick()
+  renderDashboardCharts()
+}
+
+async function loadFiles() {
+  files.value = await api.files(keyword.value.trim())
   if (!selectedFileId.value && files.value.length) selectedFileId.value = files.value[0].id
   if (selectedFileId.value && !files.value.some(file => file.id === selectedFileId.value)) {
     selectedFileId.value = files.value.length ? files.value[0].id : null
   }
-  await nextTick()
-  renderDashboardCharts()
 }
 
 async function loadHealth() {
@@ -1565,6 +1569,14 @@ function formatAxisLabel(value) {
   return text.length > 8 ? `${text.slice(0, 8)}...` : text
 }
 
+watch(keyword, () => {
+  if (!isLoggedIn.value) return
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    loadFiles().catch(e => ElMessage.error(e.message || '搜索文件失败'))
+  }, 300)
+})
+
 onMounted(async () => {
   if (isLoggedIn.value) {
     await refreshAll()
@@ -1574,6 +1586,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
   window.removeEventListener('resize', resizeCharts)
   disposeCharts()
 })

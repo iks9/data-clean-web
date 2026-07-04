@@ -31,8 +31,8 @@ public class DataController {
     }
 
     @GetMapping("/files")
-    public ApiResponse<List<DataFile>> files() {
-        return ApiResponse.ok(dataService.listFiles());
+    public ApiResponse<List<DataFile>> files(@RequestParam(required = false) String keyword) {
+        return ApiResponse.ok(dataService.listFiles(keyword));
     }
 
     @GetMapping("/system/health")

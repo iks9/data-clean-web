@@ -272,8 +272,12 @@ public class DataService {
         return data;
     }
 
-    public List<DataFile> listFiles() {
-        return fileRepository.findByOwnerUsername(currentUsername()).stream()
+    public List<DataFile> listFiles(String keyword) {
+        String value = keyword == null ? "" : keyword.trim();
+        List<DataFile> files = value.isEmpty()
+                ? fileRepository.findByOwnerUsername(currentUsername())
+                : fileRepository.findByOwnerUsernameAndFileNameContainingIgnoreCase(currentUsername(), value);
+        return files.stream()
                 .sorted(Comparator.comparing(DataFile::getUploadTime).reversed())
                 .collect(Collectors.toList());
     }

@@ -47,7 +47,7 @@ export const api = {
   dashboard: () => http.get('/dashboard'),
   health: () => http.get('/system/health'),
   recalculateStats: () => http.post('/system/recalculate'),
-  files: () => http.get('/files'),
+  files: (keyword = '') => http.get('/files', { params: keyword ? { keyword } : {} }),
   deleteFile: (id) => http.delete(`/files/${id}`),
   batchDeleteFiles: (ids) => http.delete('/files/batch', { data: ids }),
   upload: (formData) => http.post('/files/upload', formData, {
