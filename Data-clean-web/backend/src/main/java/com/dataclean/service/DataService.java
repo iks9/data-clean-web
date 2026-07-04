@@ -26,6 +26,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
 import java.text.DecimalFormat;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -216,27 +218,38 @@ public class DataService {
         Files.createDirectories(uploadRoot);
         String original = file.getOriginalFilename() == null ? "data.csv" : Paths.get(file.getOriginalFilename()).getFileName().toString();
         String ext = extension(original);
+        if (!isSupportedUploadExtension(ext)) {
+            throw new IllegalArgumentException("仅支持 CSV、XLS、XLSX 文件");
+        }
         Path target = uploadRoot.resolve(System.currentTimeMillis() + "_" + original).normalize();
         if (!target.startsWith(uploadRoot)) {
             throw new IllegalArgumentException("文件名不合法");
         }
-        try (InputStream input = file.getInputStream()) {
-            Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+        String fileHash;
+        try {
+            fileHash = copyWithMd5(file, target);
+        } catch (Exception e) {
+            Files.deleteIfExists(target);
+            throw e;
+        }
+        Optional<DataFile> duplicate = fileRepository.findFirstByFileHashAndFileSize(fileHash, file.getSize());
+        if (duplicate.isPresent()) {
+            Files.deleteIfExists(target);
+            throw new IllegalArgumentException("检测到重复文件，已存在：" + duplicate.get().getFileName());
         }
 
         List<Map<String, String>> rows;
         if ("csv".equalsIgnoreCase(ext)) {
             rows = parseCsv(target);
-        } else if ("xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext)) {
-            rows = parseExcel(target);
         } else {
-            throw new IllegalArgumentException("仅支持 CSV、XLS、XLSX 文件");
+            rows = parseExcel(target);
         }
 
         DataFile df = new DataFile();
         df.setFileName(original);
         df.setFileType("csv".equalsIgnoreCase(ext) ? "CSV" : "Excel");
         df.setFileSize(file.getSize());
+        df.setFileHash(fileHash);
         df.setStoragePath(target.toString());
         saveRowsAndStats(df, rows, "处理完成");
         return df;
@@ -1029,6 +1042,27 @@ public class DataService {
     private String extension(String filename) {
         int index = filename.lastIndexOf('.');
         return index < 0 ? "" : filename.substring(index + 1);
+    }
+
+    private boolean isSupportedUploadExtension(String ext) {
+        return "csv".equalsIgnoreCase(ext) || "xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext);
+    }
+
+    private String copyWithMd5(MultipartFile file, Path target) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("MD5");
+        try (InputStream input = new BufferedInputStream(file.getInputStream());
+             DigestInputStream digestInput = new DigestInputStream(input, digest)) {
+            Files.copy(digestInput, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return toHex(digest.digest());
+    }
+
+    private String toHex(byte[] bytes) {
+        StringBuilder builder = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            builder.append(String.format("%02x", value & 0xff));
+        }
+        return builder.toString();
     }
 
     private String cleanHeader(String header) {
