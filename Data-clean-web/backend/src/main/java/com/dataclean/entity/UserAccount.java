@@ -23,6 +23,8 @@ public class UserAccount {
 
     private String nickname;
     private String role;
+    private String apiTokenHash;
+    private LocalDateTime apiTokenIssuedAt;
     private LocalDateTime createdAt;
     private LocalDateTime lastLoginAt;
 
@@ -38,6 +40,10 @@ public class UserAccount {
     public void setNickname(String nickname) { this.nickname = nickname; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+    public String getApiTokenHash() { return apiTokenHash; }
+    public void setApiTokenHash(String apiTokenHash) { this.apiTokenHash = apiTokenHash; }
+    public LocalDateTime getApiTokenIssuedAt() { return apiTokenIssuedAt; }
+    public void setApiTokenIssuedAt(LocalDateTime apiTokenIssuedAt) { this.apiTokenIssuedAt = apiTokenIssuedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getLastLoginAt() { return lastLoginAt; }

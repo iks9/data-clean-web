@@ -7,5 +7,6 @@ import java.util.Optional;
 
 public interface UserAccountRepository extends JpaRepository<UserAccount, Long> {
     Optional<UserAccount> findByUsername(String username);
+    Optional<UserAccount> findByApiTokenHash(String apiTokenHash);
     boolean existsByUsername(String username);
 }

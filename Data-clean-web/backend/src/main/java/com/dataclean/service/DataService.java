@@ -61,6 +61,7 @@ public class DataService {
     private final DataRowRepository rowRepository;
     private final UserAccountRepository userRepository;
     private final OperationLogRepository operationLogRepository;
+    private final AuthTokenService tokenService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final SecureRandom secureRandom = new SecureRandom();
     private final LocalDateTime startedAt = LocalDateTime.now();
@@ -77,11 +78,12 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository) {
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
         this.rowRepository = rowRepository;
         this.userRepository = userRepository;
         this.operationLogRepository = operationLogRepository;
+        this.tokenService = tokenService;
     }
 
     @PostConstruct
@@ -106,9 +108,10 @@ public class DataService {
             throw new IllegalArgumentException("账号或密码错误");
         }
         user.setLastLoginAt(LocalDateTime.now());
+        String token = issueToken(user);
         userRepository.save(user);
         recordAudit(user.getUsername(), "LOGIN", "USER", user.getId(), "登录成功", true);
-        return authPayload(user);
+        return authPayload(user, token);
     }
 
     @Transactional
@@ -128,14 +131,22 @@ public class DataService {
         user.setRole("USER");
         user.setCreatedAt(LocalDateTime.now());
         user.setLastLoginAt(LocalDateTime.now());
+        String token = issueToken(user);
         userRepository.save(user);
         recordAudit(user.getUsername(), "REGISTER", "USER", user.getId(), "注册账号", true);
-        return authPayload(user);
+        return authPayload(user, token);
     }
 
-    private Map<String, Object> authPayload(UserAccount user) {
+    private String issueToken(UserAccount user) throws Exception {
+        String token = tokenService.generateToken();
+        user.setApiTokenHash(tokenService.hashToken(token));
+        user.setApiTokenIssuedAt(LocalDateTime.now());
+        return token;
+    }
+
+    private Map<String, Object> authPayload(UserAccount user, String token) {
         Map<String, Object> data = new LinkedHashMap<String, Object>();
-        data.put("token", "demo-token-" + System.currentTimeMillis());
+        data.put("token", token);
         data.put("username", user.getUsername());
         data.put("nickname", user.getNickname());
         data.put("role", user.getRole());
