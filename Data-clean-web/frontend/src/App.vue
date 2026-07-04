@@ -1,0 +1,1580 @@
+<template>
+  <div v-if="!isLoggedIn" class="auth-page">
+    <div class="auth-panel">
+      <div class="auth-brand">
+        <div class="brand-icon"><DataAnalysis /></div>
+        <div>
+          <h1>通用数据文件处理与可视化分析平台</h1>
+          <p>Data Clean Web</p>
+        </div>
+      </div>
+      <el-tabs v-model="authMode" stretch>
+        <el-tab-pane label="登录" name="login">
+          <el-form label-position="top" class="auth-form">
+            <el-form-item label="账号">
+              <el-input v-model="authForm.username" placeholder="请输入账号" />
+            </el-form-item>
+            <el-form-item label="密码">
+              <el-input v-model="authForm.password" type="password" show-password placeholder="请输入密码" @keyup.enter="submitLogin" />
+            </el-form-item>
+            <el-button type="primary" :loading="authLoading" class="auth-submit" @click="submitLogin">登录系统</el-button>
+          </el-form>
+        </el-tab-pane>
+        <el-tab-pane label="注册" name="register">
+          <el-form label-position="top" class="auth-form">
+            <el-form-item label="账号">
+              <el-input v-model="authForm.username" placeholder="请输入账号" />
+            </el-form-item>
+            <el-form-item label="显示名称">
+              <el-input v-model="authForm.nickname" placeholder="请输入显示名称" />
+            </el-form-item>
+            <el-form-item label="密码">
+              <el-input v-model="authForm.password" type="password" show-password placeholder="至少 6 位" />
+            </el-form-item>
+            <el-form-item label="确认密码">
+              <el-input v-model="authForm.confirmPassword" type="password" show-password placeholder="请再次输入密码" @keyup.enter="submitRegister" />
+            </el-form-item>
+            <el-button type="primary" :loading="authLoading" class="auth-submit" @click="submitRegister">注册并登录</el-button>
+          </el-form>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+  </div>
+
+  <div v-else class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon"><DataAnalysis /></div>
+        <div>
+          <h1>数据分析平台</h1>
+          <p>Data Clean Web</p>
+        </div>
+      </div>
+      <nav class="nav">
+        <button v-for="item in menus" :key="item.key" :class="{ active: active === item.key }" @click="switchPage(item.key)">
+          <el-icon><component :is="item.icon" /></el-icon>
+          <span>{{ item.label }}</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2>{{ pageTitle }}</h2>
+          <p>{{ pageSubtitle }}</p>
+        </div>
+        <div class="top-actions">
+          <el-input v-model="keyword" placeholder="搜索文件/字段" clearable class="search">
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+          <el-badge :value="8" class="badge"><el-button circle :icon="Bell" /></el-badge>
+          <el-avatar :size="40" class="avatar">A</el-avatar>
+          <span class="user">{{ accountForm.nickname || accountForm.username }}</span>
+          <el-button plain size="small" @click="logout">退出</el-button>
+        </div>
+      </header>
+
+      <section class="content">
+        <template v-if="active === 'dashboard'">
+          <div class="stats-grid">
+            <MetricCard title="文件总数" :value="dashboard.fileTotal || 0" desc="当前已入库文件" type="blue" icon="FolderOpened" />
+            <MetricCard title="今日上传" :value="dashboard.todayUpload || 0" desc="今日新增文件" type="green" icon="UploadFilled" />
+            <MetricCard title="数据总行数" :value="formatRows(dashboard.rowTotal || 0)" desc="累计解析行数" type="orange" icon="Coin" />
+            <MetricCard title="异常数据" :value="dashboard.abnormalTotal || 0" desc="缺失或待处理数据" type="red" icon="WarningFilled" />
+          </div>
+
+          <div class="chart-grid">
+            <Panel title="文件类型占比"><div ref="fileTypeChart" class="chart"></div></Panel>
+            <Panel title="数据质量概览"><div ref="qualityChart" class="chart"></div></Panel>
+            <Panel title="数据量趋势"><div ref="trendChart" class="chart"></div></Panel>
+            <Panel title="文件字段统计"><div ref="fieldChart" class="chart"></div></Panel>
+          </div>
+
+          <Panel title="最近上传文件" class="wide-panel">
+            <div class="batch-toolbar">
+              <span>已选择 {{ selectedFileRows.length }} 个文件</span>
+              <div>
+                <el-button plain :disabled="!selectedFileRows.length" @click="batchExportFiles">批量导出</el-button>
+                <el-button plain type="danger" :disabled="!selectedFileRows.length" @click="batchDeleteFiles">批量删除</el-button>
+                <el-button plain :disabled="!selectedFileRows.length" @click="clearFileSelection">清空选择</el-button>
+              </div>
+            </div>
+            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @delete="deleteFile" />
+          </Panel>
+        </template>
+
+        <template v-if="active === 'upload'">
+          <div class="two-column">
+            <Panel title="上传数据文件">
+              <el-upload drag :auto-upload="false" :on-change="handleFileChange" :limit="1" class="upload-box">
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
+                <div class="el-upload__text">拖拽 Excel / CSV 到这里，或 <em>点击选择文件</em></div>
+                <template #tip>
+                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv，建议单文件不超过 50MB。</div>
+                </template>
+              </el-upload>
+              <div class="form-row">
+                <el-button type="primary" :loading="uploading" @click="submitUpload">开始上传并解析</el-button>
+                <el-button @click="refreshAll">刷新文件列表</el-button>
+              </div>
+            </Panel>
+            <Panel title="处理说明">
+              <div class="steps">
+                <div><b>1</b><span>上传文件并保存元数据</span></div>
+                <div><b>2</b><span>解析字段、行数、空值和重复值</span></div>
+                <div><b>3</b><span>分页预览数据，避免大文件卡顿</span></div>
+                <div><b>4</b><span>执行清洗并生成图表分析</span></div>
+              </div>
+            </Panel>
+          </div>
+          <Panel title="文件管理">
+            <div class="batch-toolbar">
+              <span>已选择 {{ selectedFileRows.length }} 个文件</span>
+              <div>
+                <el-button type="primary" plain :disabled="!selectedFileRows.length" @click="batchExportFiles">批量导出</el-button>
+                <el-button type="danger" plain :disabled="!selectedFileRows.length" @click="batchDeleteFiles">批量删除</el-button>
+                <el-button plain :disabled="!selectedFileRows.length" @click="clearFileSelection">清空选择</el-button>
+              </div>
+            </div>
+            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @delete="deleteFile" />
+          </Panel>
+        </template>
+
+        <template v-if="active === 'preview'">
+          <Panel title="数据预览">
+            <div v-if="!selectedFileId" class="empty-module">
+              <b>暂无可预览文件</b>
+              <span>请先上传 Excel 或 CSV 文件，系统解析后即可分页查看数据。</span>
+              <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+            </div>
+            <template v-else>
+            <div class="toolbar-line">
+              <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <div class="toolbar-actions">
+                <el-select v-model="pageSize" class="page-size-select" @change="loadPreview">
+                  <el-option :value="10" label="10 条/页" />
+                  <el-option :value="20" label="20 条/页" />
+                  <el-option :value="50" label="50 条/页" />
+                </el-select>
+                <el-button plain @click="exportSelected">导出明细</el-button>
+              </div>
+            </div>
+            <div class="file-summary" v-if="selectedFile">
+              <div><span>文件类型</span><b>{{ selectedFile.fileType }}</b></div>
+              <div><span>总行数</span><b>{{ selectedFile.rowCount }}</b></div>
+              <div><span>字段数</span><b>{{ selectedFile.fieldCount }}</b></div>
+              <div><span>缺失单元格</span><b>{{ selectedFile.missingCells }}</b></div>
+            </div>
+            <el-table :data="preview.rows" border height="480" class="data-table">
+              <el-table-column v-for="header in preview.headers" :key="header" :prop="header" :label="header" min-width="130" />
+            </el-table>
+            <div class="pager">
+              <el-pagination background layout="prev, pager, next, total" :total="preview.total || 0" :page-size="pageSize" v-model:current-page="previewPage" @current-change="loadPreview" />
+            </div>
+            </template>
+          </Panel>
+          <Panel v-if="selectedFileId" title="字段质量画像" class="wide-panel">
+            <el-table :data="profile.fields" border class="data-table">
+              <el-table-column prop="name" label="字段名" min-width="140" />
+              <el-table-column prop="type" label="推断类型" width="100" />
+              <el-table-column prop="missing" label="缺失数" width="100" />
+              <el-table-column prop="missingRate" label="缺失率(%)" width="120" />
+              <el-table-column prop="unique" label="唯一值" width="100" />
+              <el-table-column prop="min" label="最小值" width="120" />
+              <el-table-column prop="max" label="最大值" width="120" />
+              <el-table-column prop="avg" label="平均值" width="120" />
+            </el-table>
+          </Panel>
+        </template>
+
+        <template v-if="active === 'clean'">
+          <div class="clean-layout">
+            <Panel title="清洗规则配置" class="clean-config-panel">
+              <div v-if="!selectedFileId" class="empty-module compact">
+                <b>暂无可清洗文件</b>
+                <span>请先上传并解析数据文件。</span>
+                <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+              </div>
+              <template v-else>
+              <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <div class="rule-group">
+                <h4>清洗范围</h4>
+                <el-select v-model="cleanRules.targetFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="作用字段：不选则清洗全部字段">
+                  <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                </el-select>
+                <el-select v-model="cleanRules.defaultFieldType" placeholder="清洗数据类型">
+                  <el-option label="自动识别字段类型" value="auto" />
+                  <el-option label="按文本字段处理" value="text" />
+                  <el-option label="按数值字段处理" value="number" />
+                  <el-option label="按日期字段处理" value="date" />
+                </el-select>
+              </div>
+              <div class="rule-group">
+                <h4>基础清理</h4>
+                <el-checkbox v-model="cleanRules.trimSpaces">去除前后空格并合并多余空格</el-checkbox>
+                <el-checkbox v-model="cleanRules.removeInvisibleChars">清除不可见字符</el-checkbox>
+                <el-checkbox v-model="cleanRules.removeEmptyRows">删除全空行</el-checkbox>
+                <el-checkbox v-model="cleanRules.removeDuplicates">删除完全重复行</el-checkbox>
+              </div>
+              <div class="rule-group">
+                <h4>格式标准化</h4>
+                <el-checkbox v-model="cleanRules.fullWidthToHalfWidth">全角字符转半角</el-checkbox>
+                <el-checkbox v-model="cleanRules.normalizeDate">日期格式统一为 yyyy-MM-dd</el-checkbox>
+                <el-checkbox v-model="cleanRules.normalizeNumber">金额/数字格式标准化</el-checkbox>
+                <el-checkbox v-model="cleanRules.normalizeSeparators">多分隔符统一</el-checkbox>
+              </div>
+              <div class="inline-form">
+                <el-select v-model="cleanRules.textCase" placeholder="英文大小写">
+                  <el-option label="保持原样" value="none" />
+                  <el-option label="统一大写" value="upper" />
+                  <el-option label="统一小写" value="lower" />
+                </el-select>
+                <el-select v-model="cleanRules.targetSeparator" placeholder="统一分隔符">
+                  <el-option label="英文逗号 ," value="," />
+                  <el-option label="斜杠 /" value="/" />
+                  <el-option label="空格" value=" " />
+                </el-select>
+              </div>
+              <div class="rule-group">
+                <h4>缺失值处理</h4>
+                <el-checkbox v-model="cleanRules.fillBlank">启用缺失值填充</el-checkbox>
+                <el-input v-model="cleanRules.fillValue" :disabled="!cleanRules.fillBlank" placeholder="缺失值填充值，例如：未知 / 0 / 无" />
+              </div>
+              <div class="form-row clean-actions">
+                <el-button type="primary" :loading="cleaning" @click="runClean">执行清洗</el-button>
+                <el-button @click="resetCleanRules">重置规则</el-button>
+              </div>
+              </template>
+            </Panel>
+
+            <Panel title="清洗结果">
+              <div class="clean-result">
+                <div><span>原始/当前行数</span><b>{{ selectedFile?.rowCount || 0 }}</b></div>
+                <div><span>删除空行</span><b>{{ cleanResult.removedEmptyRows ?? 0 }}</b></div>
+                <div><span>删除重复</span><b>{{ cleanResult.removedDuplicates ?? selectedFile?.duplicateRows ?? 0 }}</b></div>
+                <div><span>填充空值</span><b>{{ cleanResult.filledBlanks ?? 0 }}</b></div>
+                <div><span>缺失单元格</span><b>{{ selectedFile?.missingCells || 0 }}</b></div>
+                <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
+                <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
+              </div>
+            </Panel>
+          </div>
+
+          <Panel v-if="selectedFileId" title="清洗后数据预览">
+            <el-table :data="preview.rows" border height="360" class="data-table">
+              <el-table-column v-for="header in preview.headers" :key="header" :prop="header" :label="header" min-width="130" />
+            </el-table>
+          </Panel>
+          <Panel v-if="selectedFileId" title="字段质量变化" class="wide-panel">
+            <el-table :data="profile.fields" border class="data-table">
+              <el-table-column prop="name" label="字段名" min-width="140" />
+              <el-table-column prop="type" label="推断类型" width="100" />
+              <el-table-column prop="missing" label="缺失数" width="100" />
+              <el-table-column prop="missingRate" label="缺失率(%)" width="120" />
+              <el-table-column prop="unique" label="唯一值" width="100" />
+            </el-table>
+          </Panel>
+        </template>
+
+        <template v-if="active === 'analysis'">
+          <div class="analysis-layout">
+            <Panel title="图表配置">
+              <div v-if="!selectedFileId" class="empty-module compact">
+                <b>暂无可分析文件</b>
+                <span>上传数据后可按字段生成柱状图、折线图或饼图。</span>
+                <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+              </div>
+              <template v-else>
+              <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <el-form label-position="top">
+                <el-form-item label="维度字段">
+                  <el-select v-model="analysisForm.dimension" placeholder="选择分类/日期字段">
+                    <el-option
+                      v-for="field in dimensionFields"
+                      :key="field.name"
+                      :label="`${field.name}（${field.unique}类）`"
+                      :value="field.name"
+                    />
+                  </el-select>
+                </el-form-item>
+                <div class="analysis-hint" v-if="analysisHint">{{ analysisHint }}</div>
+                <el-form-item label="指标字段">
+                  <el-select v-model="analysisForm.measure" :disabled="analysisForm.aggregate === 'count'" placeholder="选择数值字段">
+                    <el-option
+                      v-for="field in measureFields"
+                      :key="field.name"
+                      :label="field.name"
+                      :value="field.name"
+                    />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="聚合方式">
+                  <el-radio-group v-model="analysisForm.aggregate" @change="handleAggregateChange">
+                    <el-radio-button value="count">计数</el-radio-button>
+                    <el-radio-button value="sum">求和</el-radio-button>
+                    <el-radio-button value="avg">平均值</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item label="图表类型">
+                  <el-radio-group v-model="chartType">
+                    <el-radio-button value="bar">柱状图</el-radio-button>
+                    <el-radio-button value="horizontalBar">横向条形</el-radio-button>
+                    <el-radio-button value="line">折线图</el-radio-button>
+                    <el-radio-button value="pie">饼图</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <div class="analysis-option-grid">
+                  <el-form-item label="展示数量">
+                    <el-select v-model="analysisForm.limit">
+                      <el-option :value="10" label="Top 10" />
+                      <el-option :value="15" label="Top 15" />
+                      <el-option :value="20" label="Top 20" />
+                      <el-option :value="30" label="Top 30" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="排序方式">
+                    <el-select v-model="analysisForm.sortOrder">
+                      <el-option value="desc" label="按数值降序" />
+                      <el-option value="asc" label="按数值升序" />
+                      <el-option value="name" label="按分类名称" />
+                    </el-select>
+                  </el-form-item>
+                </div>
+                <el-checkbox v-model="analysisForm.showLabel" class="analysis-label-switch">显示数值标签</el-checkbox>
+                <div class="analysis-actions">
+                  <el-button type="primary" @click="loadAnalysis">生成图表</el-button>
+                  <el-button plain @click="resetAnalysisConfig">重置配置</el-button>
+                  <el-button plain :disabled="!analysisRows.length" @click="downloadAnalysisChart">下载图表</el-button>
+                </div>
+              </el-form>
+              </template>
+            </Panel>
+            <Panel v-if="selectedFileId" title="可视化图表" class="analysis-chart-panel">
+              <div v-if="analysisRows.length" class="analysis-kpis">
+                <div><span>统计合计</span><b>{{ analysisStats.total }}</b></div>
+                <div><span>最高分类</span><b>{{ analysisStats.maxLabel }}</b></div>
+                <div><span>最高值</span><b>{{ analysisStats.maxValue }}</b></div>
+                <div><span>展示分类</span><b>{{ analysisRows.length }}</b></div>
+              </div>
+              <div class="analysis-summary">
+                <span>维度：{{ analysisResult.dimension || analysisForm.dimension || '-' }}</span>
+                <span>指标：{{ analysisForm.aggregate === 'count' ? '记录数' : (analysisResult.measure || analysisForm.measure || '-') }}</span>
+                <span>分类：{{ analysisResult.displayGroups || 0 }}/{{ analysisResult.totalGroups || 0 }}</span>
+                <span>排序：{{ sortOrderLabel }}</span>
+              </div>
+              <div v-if="!analysisRows.length" class="empty-module compact">
+                <b>暂无分析结果</b>
+                <span>选择维度字段后点击“生成图表”，系统会按分类汇总数据。</span>
+              </div>
+              <div v-else ref="analysisChart" class="big-chart"></div>
+            </Panel>
+            <Panel v-if="selectedFileId && analysisRows.length" title="分析明细" class="wide-panel">
+              <el-table :data="analysisRows" border class="data-table" height="360">
+                <el-table-column prop="rank" label="排名" width="80" />
+                <el-table-column prop="label" label="分类" min-width="180" />
+                <el-table-column prop="value" :label="aggregateLabel" min-width="140" />
+              </el-table>
+            </Panel>
+          </div>
+        </template>
+
+        <template v-if="active === 'visual'">
+          <div v-if="!files.length" class="empty-module">
+            <b>暂无可视化数据</b>
+            <span>上传数据文件后，可在这里集中查看文件类型、数据质量、数据量趋势和字段统计图。</span>
+            <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+          </div>
+          <div v-else class="chart-grid visual-grid">
+            <Panel title="文件类型占比"><div ref="visualFileTypeChart" class="chart"></div></Panel>
+            <Panel title="数据质量概览"><div ref="visualQualityChart" class="chart"></div></Panel>
+            <Panel title="数据量趋势"><div ref="visualTrendChart" class="chart"></div></Panel>
+            <Panel title="文件字段统计"><div ref="visualFieldChart" class="chart"></div></Panel>
+          </div>
+          <Panel v-if="files.length" title="图表操作" class="wide-panel">
+            <div class="form-row">
+              <el-button type="primary" @click="switchPage('analysis')">进入统计分析</el-button>
+              <el-button plain @click="refreshVisualCharts">刷新图表数据</el-button>
+            </div>
+          </Panel>
+        </template>
+
+        <template v-if="active === 'report'">
+          <Panel title="分析报告">
+            <div v-if="!selectedFileId" class="empty-module">
+              <b>暂无可生成报告的文件</b>
+              <span>上传并完成预览或清洗后，可生成数据质量报告。</span>
+              <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+            </div>
+            <template v-else>
+            <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleReportFileChange" />
+            <div class="form-row report-actions">
+              <el-button type="primary" @click="generateReport">生成报告</el-button>
+              <el-button plain :disabled="!reportReady" @click="exportReport">导出 Word 报告</el-button>
+              <el-button plain @click="exportSelected">导出 CSV 明细</el-button>
+            </div>
+            <div v-if="!reportReady" class="empty-module compact">
+              <b>报告尚未生成</b>
+              <span>点击“生成报告”后，系统会根据当前文件的字段质量、缺失值、重复值和样例数据生成报告。</span>
+            </div>
+            <div v-else class="report-card">
+              <h3>{{ report.title || '数据分析报告' }}</h3>
+              <p>{{ report.summary }}</p>
+              <p>{{ report.quality }}</p>
+              <p>{{ report.suggestion }}</p>
+            </div>
+            </template>
+          </Panel>
+          <Panel v-if="selectedFileId && reportReady" title="报告字段明细" class="wide-panel">
+            <el-table :data="report.fields || []" border class="data-table">
+              <el-table-column prop="name" label="字段名" min-width="140" />
+              <el-table-column prop="type" label="推断类型" width="100" />
+              <el-table-column prop="missing" label="缺失数" width="100" />
+              <el-table-column prop="missingRate" label="缺失率(%)" width="120" />
+              <el-table-column prop="unique" label="唯一值" width="100" />
+              <el-table-column prop="avg" label="平均值" width="120" />
+            </el-table>
+          </Panel>
+          <Panel v-if="selectedFileId && reportReady" title="报告数据样例" class="wide-panel">
+            <el-table :data="report.preview || []" border class="data-table">
+              <el-table-column v-for="header in preview.headers" :key="header" :prop="header" :label="header" min-width="130" />
+            </el-table>
+          </Panel>
+        </template>
+
+        <template v-if="active === 'system'">
+          <div class="system-layout">
+          <Panel title="系统概览">
+            <div class="system-grid">
+              <div><b>当前用户</b><span>admin / 管理员</span></div>
+              <div><b>后端服务</b><span>SpringBoot 8088</span></div>
+              <div><b>数据库</b><span>MySQL data_clean_web</span></div>
+              <div><b>上传目录</b><span>backend/uploads</span></div>
+              <div><b>文件数量</b><span>{{ dashboard.fileTotal || 0 }} 个</span></div>
+              <div><b>数据行数</b><span>{{ dashboard.rowTotal || 0 }} 行</span></div>
+              <div><b>异常数据</b><span>{{ dashboard.abnormalTotal || 0 }} 个</span></div>
+              <div><b>运行状态</b><span :class="health.service === 'UP' ? 'ok' : 'bad'">{{ health.service || '待检查' }}</span></div>
+            </div>
+          </Panel>
+          <div class="system-two-column">
+            <Panel title="健康检查">
+              <div class="health-grid">
+                <div><b>服务状态</b><span :class="health.service === 'UP' ? 'ok' : 'bad'">{{ health.service || '-' }}</span></div>
+                <div><b>数据库状态</b><span :class="health.database === 'UP' ? 'ok' : 'bad'">{{ health.database || '-' }}</span></div>
+                <div><b>文件记录</b><span>{{ health.fileCount ?? 0 }} 个</span></div>
+                <div><b>数据行记录</b><span>{{ health.rowCount ?? 0 }} 行</span></div>
+                <div><b>上传目录状态</b><span :class="health.uploadDirExists && health.uploadDirWritable ? 'ok' : 'bad'">{{ health.uploadDirExists ? (health.uploadDirWritable ? '可写' : '不可写') : '不存在' }}</span></div>
+                <div><b>检查时间</b><span>{{ health.checkedAt || '-' }}</span></div>
+                <div class="wide" v-if="health.uploadDir"><b>上传目录</b><span>{{ health.uploadDir }}</span></div>
+                <div class="wide" v-if="health.databaseError"><b>数据库异常</b><span class="bad">{{ health.databaseError }}</span></div>
+              </div>
+            </Panel>
+            <Panel title="运行资源">
+              <div class="resource-grid compact">
+                <div class="resource-card">
+                  <div><b>JVM 内存</b><span>{{ health.memoryUsedMb || 0 }} / {{ health.memoryMaxMb || 0 }} MB</span></div>
+                  <el-progress :percentage="memoryRate" :status="memoryRate > 85 ? 'exception' : 'success'" />
+                </div>
+                <div class="resource-card">
+                  <div><b>磁盘空间</b><span>可用 {{ health.diskUsableMb || 0 }} / {{ health.diskTotalMb || 0 }} MB</span></div>
+                  <el-progress :percentage="diskRate" :status="diskRate > 85 ? 'exception' : 'success'" />
+                </div>
+                <div class="resource-card">
+                  <div><b>运行时长</b><span>{{ uptimeText }}</span></div>
+                  <em>{{ health.osName || '-' }} / Java {{ health.javaVersion || '-' }}</em>
+                </div>
+                <div class="resource-card">
+                  <div><b>处理能力</b><span>{{ health.availableProcessors || 0 }} 核心</span></div>
+                  <em>最大上传 {{ health.maxUploadSize || '50MB' }}</em>
+                </div>
+              </div>
+            </Panel>
+          </div>
+          <Panel title="系统配置">
+            <el-table :data="systemConfig" border class="data-table config-table">
+              <el-table-column prop="name" label="配置项" width="180" />
+              <el-table-column prop="value" label="当前值" min-width="240" />
+              <el-table-column prop="desc" label="说明" min-width="260" />
+            </el-table>
+          </Panel>
+          <div class="system-two-column">
+            <Panel title="功能模块状态">
+              <div class="module-status compact">
+                <div v-for="item in moduleStatus" :key="item.name">
+                  <span class="status-dot"></span>
+                  <b>{{ item.name }}</b>
+                  <em>{{ item.desc }}</em>
+                </div>
+              </div>
+            </Panel>
+            <Panel title="系统操作">
+              <div class="maintenance-grid compact">
+                <button @click="refreshSystem">
+                  <b>立即自检</b>
+                  <span>刷新服务、数据库、目录和资源状态</span>
+                </button>
+                <button @click="exportAllFiles">
+                  <b>导出全量数据</b>
+                  <span>将当前文件库打包为 ZIP，便于备份</span>
+                </button>
+                <button @click="recalculateStats">
+                  <b>重算统计</b>
+                  <span>重新计算行数、字段数、缺失值和重复值</span>
+                </button>
+                <button @click="switchPage('upload')">
+                  <b>上传测试文件</b>
+                  <span>进入文件上传模块补充测试数据</span>
+                </button>
+                <button @click="switchPage('account')">
+                  <b>账号设置</b>
+                  <span>维护管理员资料和基础安全信息</span>
+                </button>
+              </div>
+              <div v-if="maintenanceResult" class="maintenance-result">
+                已更新 {{ maintenanceResult.updatedFiles }} 个文件，校验 {{ maintenanceResult.checkedRows }} 行数据。
+              </div>
+            </Panel>
+          </div>
+          </div>
+        </template>
+
+        <template v-if="active === 'account'">
+          <div class="account-layout simple-account">
+            <Panel title="账号资料">
+              <div class="account-head compact">
+                <el-avatar :size="56" class="avatar">{{ accountInitial }}</el-avatar>
+                <div>
+                  <h3>{{ accountForm.nickname || 'admin' }}</h3>
+                  <p>{{ accountForm.username }} / 系统管理员</p>
+                </div>
+              </div>
+              <el-form label-position="top" class="account-form">
+                <el-form-item label="登录账号">
+                  <el-input v-model="accountForm.username" disabled />
+                </el-form-item>
+                <el-form-item label="显示名称">
+                  <el-input v-model="accountForm.nickname" placeholder="请输入显示名称" />
+                </el-form-item>
+                <div class="account-actions">
+                  <el-button type="primary" @click="saveAccount">保存资料</el-button>
+                  <el-button plain @click="resetAccountForm">恢复默认</el-button>
+                </div>
+              </el-form>
+            </Panel>
+
+            <Panel title="修改密码">
+              <el-form label-position="top" class="account-form">
+                <el-form-item label="当前密码">
+                  <el-input v-model="passwordForm.oldPassword" type="password" show-password placeholder="请输入当前密码" />
+                </el-form-item>
+                <el-form-item label="新密码">
+                  <el-input v-model="passwordForm.newPassword" type="password" show-password placeholder="请输入新密码" />
+                </el-form-item>
+                <el-form-item label="确认新密码">
+                  <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+                </el-form-item>
+                <el-button type="primary" plain @click="changePassword">修改密码</el-button>
+              </el-form>
+              <p class="account-tip">上次修改：{{ lastPasswordUpdate || '暂未修改' }}</p>
+            </Panel>
+          </div>
+        </template>
+      </section>
+    </main>
+  </div>
+</template>
+
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import * as echarts from 'echarts'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Bell, DataAnalysis, Document, FolderOpened, Histogram, HomeFilled, MagicStick,
+  PieChart, Search, Setting, Upload, UploadFilled, User, View
+} from '@element-plus/icons-vue'
+import { api } from './api'
+import FileTable from './components/FileTable.vue'
+import MetricCard from './components/MetricCard.vue'
+import Panel from './components/Panel.vue'
+import ToolbarFileSelect from './components/ToolbarFileSelect.vue'
+
+const menus = [
+  { key: 'dashboard', label: '首页概览', icon: HomeFilled },
+  { key: 'upload', label: '文件上传', icon: Upload },
+  { key: 'preview', label: '数据预览', icon: View },
+  { key: 'clean', label: '数据清洗', icon: MagicStick },
+  { key: 'analysis', label: '统计分析', icon: Histogram },
+  { key: 'visual', label: '可视化图表', icon: PieChart },
+  { key: 'report', label: '分析报告', icon: Document },
+  { key: 'system', label: '系统管理', icon: Setting },
+  { key: 'account', label: '账号管理', icon: User }
+]
+
+const active = ref('dashboard')
+const isLoggedIn = ref(Boolean(localStorage.getItem('authToken')))
+const authMode = ref('login')
+const authLoading = ref(false)
+const keyword = ref('')
+const dashboard = ref({})
+const files = ref([])
+const selectedFileRows = ref([])
+const clearSelectionToken = ref(0)
+const selectedFileId = ref(null)
+const preview = ref({ headers: [], rows: [], total: 0 })
+const previewPage = ref(1)
+const pageSize = ref(10)
+const selectedUpload = ref(null)
+const uploading = ref(false)
+const cleaning = ref(false)
+const cleanResult = ref({})
+const report = ref({})
+const reportReady = ref(false)
+const profile = ref({ fields: [] })
+const health = ref({})
+const maintenanceResult = ref(null)
+const chartType = ref('bar')
+const analysisResult = ref({})
+const authForm = reactive({
+  username: localStorage.getItem('lastUsername') || 'admin',
+  nickname: '',
+  password: '',
+  confirmPassword: ''
+})
+const accountForm = reactive({
+  username: localStorage.getItem('lastUsername') || 'admin',
+  nickname: localStorage.getItem('accountNickname') || 'admin'
+})
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: ''
+})
+const lastPasswordUpdate = ref(localStorage.getItem('accountPasswordUpdated') || '')
+const cleanRules = reactive({
+  trimSpaces: true,
+  removeEmptyRows: true,
+  removeDuplicates: true,
+  fillBlank: true,
+  normalizeSeparators: true,
+  removeInvisibleChars: true,
+  fullWidthToHalfWidth: true,
+  normalizeDate: true,
+  normalizeNumber: true,
+  fillValue: '未知',
+  targetSeparator: ',',
+  textCase: 'none',
+  defaultFieldType: 'auto',
+  targetFields: []
+})
+const analysisForm = reactive({
+  dimension: '',
+  measure: '',
+  aggregate: 'count',
+  limit: 15,
+  sortOrder: 'desc',
+  showLabel: true
+})
+
+const fileTypeChart = ref(null)
+const qualityChart = ref(null)
+const trendChart = ref(null)
+const fieldChart = ref(null)
+const analysisChart = ref(null)
+const visualFileTypeChart = ref(null)
+const visualQualityChart = ref(null)
+const visualTrendChart = ref(null)
+const visualFieldChart = ref(null)
+
+const pageTitle = computed(() => menus.find(m => m.key === active.value)?.label || '首页概览')
+const moduleStatus = computed(() => [
+  { name: '文件上传', desc: '支持 CSV / Excel 文件解析' },
+  { name: '数据预览', desc: `${dashboard.value.rowTotal || 0} 行数据可分页查看` },
+  { name: '数据清洗', desc: '支持空值、重复、日期、数值和文本清洗' },
+  { name: '统计分析', desc: '支持维度、指标和图表类型配置' },
+  { name: '报告导出', desc: '支持 Word 报告和 CSV 明细导出' }
+])
+const pageSubtitle = computed(() => {
+  const map = {
+    dashboard: '查看文件处理、数据质量与核心分析指标',
+    upload: '上传 Excel / CSV 文件并自动解析入库',
+    preview: '分页查看字段和原始数据内容',
+    clean: '配置清洗规则，处理空值、重复值和格式不统一问题',
+    analysis: '选择字段和聚合方式，生成动态可视化图表',
+    visual: '集中查看当前文件库的可视化图表概览',
+    report: '汇总数据质量、清洗结果与分析建议',
+    system: '查看系统运行信息和基础配置',
+    account: '维护账号资料、安全设置和权限信息'
+  }
+  return map[active.value]
+})
+const filteredFiles = computed(() => {
+  if (!keyword.value) return files.value
+  return files.value.filter(f => f.fileName?.toLowerCase().includes(keyword.value.toLowerCase()))
+})
+const selectedFile = computed(() => files.value.find(f => f.id === selectedFileId.value))
+const dimensionFields = computed(() => {
+  const fields = profile.value.fields || []
+  const candidates = fields.filter(field => field.unique > 1 && field.unique <= 30)
+  return candidates.length ? candidates : fields
+})
+const measureFields = computed(() => (profile.value.fields || []).filter(field => field.numeric > 0 || field.type === '数值型'))
+const analysisHint = computed(() => {
+  const dimensions = dimensionFields.value.slice(0, 3).map(field => field.name)
+  const measures = measureFields.value.slice(0, 3).map(field => field.name)
+  if (!dimensions.length) return ''
+  const measureText = measures.length ? `；可统计指标：${measures.join('、')}` : ''
+  return `推荐维度：${dimensions.join('、')}${measureText}`
+})
+const analysisRows = computed(() => {
+  const labels = analysisResult.value.labels || []
+  const values = analysisResult.value.values || []
+  return labels.map((label, index) => ({
+    rank: index + 1,
+    label,
+    value: values[index] ?? 0
+  }))
+})
+const analysisStats = computed(() => {
+  if (!analysisRows.value.length) {
+    return { total: 0, maxLabel: '-', maxValue: 0 }
+  }
+  const total = analysisRows.value.reduce((sum, row) => sum + Number(row.value || 0), 0)
+  const max = analysisRows.value.reduce((best, row) => Number(row.value || 0) > Number(best.value || 0) ? row : best, analysisRows.value[0])
+  return {
+    total: Number(total.toFixed(2)),
+    maxLabel: max.label,
+    maxValue: max.value
+  }
+})
+const aggregateLabel = computed(() => {
+  if (analysisForm.aggregate === 'sum') return '求和值'
+  if (analysisForm.aggregate === 'avg') return '平均值'
+  return '记录数'
+})
+const sortOrderLabel = computed(() => {
+  if (analysisForm.sortOrder === 'asc') return '数值升序'
+  if (analysisForm.sortOrder === 'name') return '分类名称'
+  return '数值降序'
+})
+const memoryRate = computed(() => clampPercent(health.value.memoryUsedRate))
+const diskRate = computed(() => clampPercent(health.value.diskUsedRate))
+const uptimeText = computed(() => formatDuration(health.value.uptimeSeconds || 0))
+const accountInitial = computed(() => (accountForm.nickname || accountForm.username || 'A').slice(0, 1).toUpperCase())
+const systemConfig = computed(() => [
+  { name: '前端框架', value: 'Vue 3 + Element Plus + ECharts', desc: '负责页面交互、表格预览和图表渲染' },
+  { name: '后端服务', value: `SpringBoot / 端口 ${health.value.serverPort || 8088}`, desc: '提供文件解析、清洗、分析和导出接口' },
+  { name: '数据库', value: 'MySQL data_clean_web', desc: '保存文件元数据、解析行数据和清洗结果' },
+  { name: '上传限制', value: health.value.maxUploadSize || '50MB', desc: '单个 Excel / CSV 文件建议不超过该大小' },
+  { name: '上传目录', value: health.value.uploadDir || 'backend/uploads', desc: '保存原始上传文件，系统会检查目录是否可写' },
+  { name: '批量导出', value: 'ZIP 压缩包', desc: '支持多文件一次性导出，便于备份和测试' }
+])
+
+function formatRows(value) {
+  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`
+  return value
+}
+
+function clampPercent(value) {
+  const num = Number(value || 0)
+  return Math.max(0, Math.min(100, Number(num.toFixed(1))))
+}
+
+function formatDuration(seconds) {
+  const total = Number(seconds || 0)
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  if (days > 0) return `${days} 天 ${hours} 小时`
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`
+  return `${minutes} 分钟`
+}
+
+async function submitLogin() {
+  if (!authForm.username || !authForm.password) {
+    ElMessage.warning('请输入账号和密码')
+    return
+  }
+  authLoading.value = true
+  try {
+    const user = await api.login({ username: authForm.username, password: authForm.password })
+    await completeAuth(user)
+    ElMessage.success('登录成功')
+  } catch (e) {
+    ElMessage.error(e.message || '登录失败')
+  } finally {
+    authLoading.value = false
+  }
+}
+
+async function submitRegister() {
+  if (!authForm.username || !authForm.password || !authForm.confirmPassword) {
+    ElMessage.warning('请完整填写注册信息')
+    return
+  }
+  if (authForm.password.length < 6) {
+    ElMessage.warning('密码至少 6 位')
+    return
+  }
+  if (authForm.password !== authForm.confirmPassword) {
+    ElMessage.warning('两次输入的密码不一致')
+    return
+  }
+  authLoading.value = true
+  try {
+    const user = await api.register({ username: authForm.username, password: authForm.password })
+    await completeAuth(user, authForm.nickname)
+    ElMessage.success('注册成功')
+  } catch (e) {
+    ElMessage.error(e.message || '注册失败')
+  } finally {
+    authLoading.value = false
+  }
+}
+
+async function completeAuth(user, nickname) {
+  const username = user.username || authForm.username
+  localStorage.setItem('authToken', user.token || `token-${Date.now()}`)
+  localStorage.setItem('lastUsername', username)
+  localStorage.setItem('accountNickname', nickname || username)
+  accountForm.username = username
+  accountForm.nickname = nickname || username
+  isLoggedIn.value = true
+  await refreshAll()
+  await loadHealth()
+}
+
+function logout() {
+  localStorage.removeItem('authToken')
+  isLoggedIn.value = false
+  authForm.password = ''
+  authForm.confirmPassword = ''
+}
+
+async function refreshAll() {
+  dashboard.value = await api.dashboard()
+  files.value = await api.files()
+  if (!selectedFileId.value && files.value.length) selectedFileId.value = files.value[0].id
+  if (selectedFileId.value && !files.value.some(file => file.id === selectedFileId.value)) {
+    selectedFileId.value = files.value.length ? files.value[0].id : null
+  }
+  await nextTick()
+  renderDashboardCharts()
+}
+
+async function loadHealth() {
+  try {
+    health.value = await api.health()
+  } catch (e) {
+    health.value = {
+      service: 'DOWN',
+      database: 'UNKNOWN',
+      databaseError: e.message || '无法获取系统健康状态'
+    }
+  }
+}
+
+async function refreshSystem(showMessage = true) {
+  await refreshAll()
+  await loadHealth()
+  if (showMessage) ElMessage.success('系统状态已刷新')
+}
+
+function switchPage(key) {
+  active.value = key
+  nextTick(async () => {
+    if (key === 'dashboard') renderDashboardCharts()
+    if (key === 'preview' || key === 'clean') await handleFileSelect()
+    if (key === 'analysis') {
+      await handleFileSelect()
+      await loadAnalysis()
+    }
+    if (key === 'visual') {
+      await refreshAll()
+      await nextTick()
+      renderVisualDashboardCharts()
+    }
+    if (key === 'report') reportReady.value = false
+    if (key === 'system') await refreshSystem(false)
+  })
+}
+
+function handleFileChange(uploadFile) {
+  selectedUpload.value = uploadFile.raw
+}
+
+async function submitUpload() {
+  if (!selectedUpload.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  uploading.value = true
+  try {
+    const form = new FormData()
+    form.append('file', selectedUpload.value)
+    const file = await api.upload(form)
+    ElMessage.success('上传解析成功')
+    selectedFileId.value = file.id
+    await refreshAll()
+    active.value = 'preview'
+    await handleFileSelect()
+  } catch (e) {
+    ElMessage.error(e.message || '上传失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function loadPreview() {
+  if (!selectedFileId.value) {
+    preview.value = { headers: [], rows: [], total: 0 }
+    return
+  }
+  preview.value = await api.preview(selectedFileId.value, previewPage.value, pageSize.value)
+  if (!analysisForm.dimension && preview.value.headers?.length) analysisForm.dimension = preview.value.headers[0]
+  if (!analysisForm.measure && preview.value.headers?.length) analysisForm.measure = preview.value.headers[0]
+}
+
+async function loadProfile() {
+  if (!selectedFileId.value) {
+    profile.value = { fields: [] }
+    return
+  }
+  profile.value = await api.profile(selectedFileId.value)
+}
+
+async function handleFileSelect() {
+  if (!selectedFileId.value) {
+    preview.value = { headers: [], rows: [], total: 0 }
+    profile.value = { fields: [] }
+    return
+  }
+  previewPage.value = 1
+  await loadPreview()
+  await loadProfile()
+  applyAnalysisDefaults()
+}
+
+async function runClean() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择需要清洗的文件')
+    return
+  }
+  cleaning.value = true
+  try {
+    cleanResult.value = await api.clean(selectedFileId.value, cleanRules)
+    ElMessage.success('清洗完成')
+    await refreshAll()
+    await handleFileSelect()
+  } catch (e) {
+    ElMessage.error(e.message || '清洗失败')
+  } finally {
+    cleaning.value = false
+  }
+}
+
+async function loadAnalysis() {
+  if (!selectedFileId.value) return
+  if (!analysisForm.dimension) {
+    ElMessage.warning('请选择维度字段')
+    return
+  }
+  if (analysisForm.aggregate !== 'count' && !measureFields.value.some(field => field.name === analysisForm.measure)) {
+    ElMessage.warning('求和或平均值需要选择数值型指标字段')
+    return
+  }
+  const data = await api.analysis(selectedFileId.value, { ...analysisForm, limit: analysisForm.limit })
+  if (data.warning) {
+    analysisResult.value = { ...data, labels: [], values: [] }
+    ElMessage.warning(data.warning)
+    await nextTick()
+    renderAnalysisChart([], [])
+    return
+  }
+  analysisResult.value = normalizeAnalysisData(data)
+  await nextTick()
+  renderAnalysisChart(analysisResult.value.labels || [], analysisResult.value.values || [])
+}
+
+function normalizeAnalysisData(data) {
+  const pairs = (data.labels || []).map((label, index) => ({
+    label,
+    value: data.values?.[index] ?? 0
+  }))
+  if (analysisForm.sortOrder === 'asc') {
+    pairs.sort((a, b) => Number(a.value || 0) - Number(b.value || 0))
+  } else if (analysisForm.sortOrder === 'name') {
+    pairs.sort((a, b) => String(a.label).localeCompare(String(b.label), 'zh-CN'))
+  } else {
+    pairs.sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
+  }
+  return {
+    ...data,
+    labels: pairs.map(item => item.label),
+    values: pairs.map(item => item.value)
+  }
+}
+
+async function loadReport() {
+  if (!selectedFileId.value) {
+    report.value = {}
+    reportReady.value = false
+    return
+  }
+  if (!preview.headers?.length) {
+    await loadPreview()
+  }
+  report.value = await api.report(selectedFileId.value)
+  reportReady.value = true
+}
+
+async function generateReport() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择需要生成报告的文件')
+    return
+  }
+  await loadReport()
+  ElMessage.success('报告已生成')
+}
+
+async function handleReportFileChange() {
+  report.value = {}
+  reportReady.value = false
+  await loadPreview()
+}
+
+function resetCleanRules() {
+  cleanRules.trimSpaces = true
+  cleanRules.removeEmptyRows = true
+  cleanRules.removeDuplicates = true
+  cleanRules.fillBlank = true
+  cleanRules.normalizeSeparators = true
+  cleanRules.removeInvisibleChars = true
+  cleanRules.fullWidthToHalfWidth = true
+  cleanRules.normalizeDate = true
+  cleanRules.normalizeNumber = true
+  cleanRules.fillValue = '未知'
+  cleanRules.targetSeparator = ','
+  cleanRules.textCase = 'none'
+  cleanRules.defaultFieldType = 'auto'
+  cleanRules.targetFields = []
+  ElMessage.success('清洗规则已重置')
+}
+
+function openPreview(file) {
+  selectedFileId.value = file.id
+  active.value = 'preview'
+  nextTick(handleFileSelect)
+}
+
+function openAnalysis(file) {
+  selectedFileId.value = file.id
+  active.value = 'analysis'
+  nextTick(async () => {
+    await handleFileSelect()
+    await loadAnalysis()
+  })
+}
+
+function applyAnalysisDefaults() {
+  const dimensions = dimensionFields.value
+  const measures = measureFields.value
+  const preferredDimension = dimensions.find(field => !/编号|id|名称|电话|手机|备注/i.test(field.name)) || dimensions[0]
+  if (preferredDimension) {
+    analysisForm.dimension = preferredDimension.name
+  }
+  if (measures.length) {
+    analysisForm.measure = measures[0].name
+  } else {
+    analysisForm.measure = ''
+    if (analysisForm.aggregate !== 'count') {
+      analysisForm.aggregate = 'count'
+    }
+  }
+}
+
+function handleAggregateChange(value) {
+  if (value !== 'count' && !analysisForm.measure && measureFields.value.length) {
+    analysisForm.measure = measureFields.value[0].name
+  }
+  if (value !== 'count' && !measureFields.value.length) {
+    analysisForm.aggregate = 'count'
+    ElMessage.warning('当前文件没有可用于求和或平均值的数值字段')
+  }
+}
+
+function resetAnalysisConfig() {
+  analysisForm.aggregate = 'count'
+  analysisForm.limit = 15
+  analysisForm.sortOrder = 'desc'
+  analysisForm.showLabel = true
+  chartType.value = 'bar'
+  analysisResult.value = {}
+  applyAnalysisDefaults()
+  nextTick(() => renderAnalysisChart([], []))
+  ElMessage.success('分析配置已重置')
+}
+
+function downloadAnalysisChart() {
+  if (!analysisChart.value) {
+    ElMessage.warning('请先生成图表')
+    return
+  }
+  const chart = echarts.getInstanceByDom(analysisChart.value)
+  if (!chart) {
+    ElMessage.warning('请先生成图表')
+    return
+  }
+  const url = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' })
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `analysis-chart-${Date.now()}.png`
+  link.click()
+}
+
+function saveAccount() {
+  if (!accountForm.nickname?.trim()) {
+    ElMessage.warning('显示名称不能为空')
+    return
+  }
+  localStorage.setItem('accountNickname', accountForm.nickname.trim())
+  ElMessage.success('账号资料已保存')
+}
+
+function resetAccountForm() {
+  accountForm.nickname = 'admin'
+  saveAccount()
+}
+
+function changePassword() {
+  if (!passwordForm.oldPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
+    ElMessage.warning('请完整填写密码信息')
+    return
+  }
+  if (passwordForm.newPassword.length < 6) {
+    ElMessage.warning('新密码至少 6 位')
+    return
+  }
+  if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  lastPasswordUpdate.value = new Date().toLocaleString('zh-CN')
+  localStorage.setItem('accountPasswordUpdated', lastPasswordUpdate.value)
+  passwordForm.oldPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.confirmPassword = ''
+  ElMessage.success('密码已更新')
+}
+
+function openReport(file) {
+  selectedFileId.value = file.id
+  active.value = 'report'
+  report.value = {}
+  reportReady.value = false
+}
+
+function exportFile(file) {
+  window.open(api.exportUrl(file.id), '_blank')
+}
+
+function exportSelected() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  window.open(api.exportUrl(selectedFileId.value), '_blank')
+}
+
+function handleFileSelection(rows) {
+  selectedFileRows.value = rows || []
+}
+
+function clearFileSelection() {
+  selectedFileRows.value = []
+  clearSelectionToken.value += 1
+}
+
+function selectedBatchIds() {
+  return selectedFileRows.value.map(file => file.id).filter(Boolean)
+}
+
+function batchExportFiles() {
+  const ids = selectedBatchIds()
+  if (!ids.length) {
+    ElMessage.warning('请先勾选需要导出的文件')
+    return
+  }
+  window.open(api.batchExportUrl(ids), '_blank')
+  ElMessage.success(`正在导出 ${ids.length} 个文件`)
+}
+
+function exportAllFiles() {
+  const ids = files.value.map(file => file.id).filter(Boolean)
+  if (!ids.length) {
+    ElMessage.warning('当前没有可导出的文件')
+    return
+  }
+  window.open(api.batchExportUrl(ids), '_blank')
+  ElMessage.success(`正在导出全部 ${ids.length} 个文件`)
+}
+
+async function recalculateStats() {
+  try {
+    await ElMessageBox.confirm('确定重新计算全部文件统计信息吗？该操作不会删除数据。', '重算统计确认', {
+      confirmButtonText: '开始重算',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    maintenanceResult.value = await api.recalculateStats()
+    await refreshAll()
+    await loadHealth()
+    ElMessage.success('统计信息已重新计算')
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') {
+      ElMessage.info('已取消重算')
+    } else {
+      ElMessage.error(e.message || '重算统计失败')
+    }
+  }
+}
+
+function exportReport() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  if (!reportReady.value) {
+    ElMessage.warning('请先生成报告')
+    return
+  }
+  window.open(api.reportExportUrl(selectedFileId.value), '_blank')
+}
+
+async function batchDeleteFiles() {
+  const ids = selectedBatchIds()
+  if (!ids.length) {
+    ElMessage.warning('请先勾选需要删除的文件')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(`确定批量删除已选择的 ${ids.length} 个文件吗？相关数据也会一起移除。`, '批量删除确认', {
+      confirmButtonText: '批量删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    await api.batchDeleteFiles(ids)
+    ElMessage.success(`已删除 ${ids.length} 个文件`)
+    if (selectedFileId.value && ids.includes(selectedFileId.value)) {
+      selectedFileId.value = null
+      preview.value = { headers: [], rows: [], total: 0 }
+      profile.value = { fields: [] }
+      report.value = {}
+      reportReady.value = false
+      analysisResult.value = {}
+    }
+    clearFileSelection()
+    await refreshAll()
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') {
+      ElMessage.info('已取消批量删除')
+    } else {
+      ElMessage.error(e.message || '批量删除失败')
+    }
+  }
+}
+
+async function deleteFile(file) {
+  try {
+    await ElMessageBox.confirm(`确定删除「${file.fileName}」吗？删除后相关数据也会移除。`, '删除确认', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    await api.deleteFile(file.id)
+    ElMessage.success('删除成功')
+    if (selectedFileId.value === file.id) {
+      selectedFileId.value = null
+      preview.value = { headers: [], rows: [], total: 0 }
+      profile.value = { fields: [] }
+      report.value = {}
+      reportReady.value = false
+      analysisResult.value = {}
+    }
+    await refreshAll()
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') {
+      ElMessage.info('已取消删除')
+    } else {
+      ElMessage.error(e.message || '删除失败')
+    }
+  }
+}
+
+function renderDashboardCharts() {
+  if (!dashboard.value) return
+  renderPie(fileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
+  renderDonut(qualityChart.value, dashboard.value.qualityChart || [])
+  renderLine(trendChart.value, dashboard.value.trendChart || [])
+  renderBar(fieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
+}
+
+function renderVisualDashboardCharts() {
+  if (!dashboard.value) return
+  renderPie(visualFileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
+  renderDonut(visualQualityChart.value, dashboard.value.qualityChart || [])
+  renderLine(visualTrendChart.value, dashboard.value.trendChart || [])
+  renderBar(visualFieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
+}
+
+async function refreshVisualCharts() {
+  await refreshAll()
+  await nextTick()
+  renderVisualDashboardCharts()
+}
+
+function renderAnalysisChart(labels, values) {
+  if (!analysisChart.value) return
+  const chart = getChart(analysisChart.value)
+  if (!values?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  const common = {
+    color: ['#1677ff', '#34c759', '#f7b500', '#8b5cf6', '#ff6b6b'],
+    tooltip: { trigger: chartType.value === 'pie' ? 'item' : 'axis' }
+  }
+  if (chartType.value === 'pie') {
+    chart.setOption({
+      ...common,
+      legend: { bottom: 0, left: 'center', itemWidth: 10, itemHeight: 10, textStyle: { color: '#4b5563' } },
+      series: [{
+        name: '分析结果',
+        type: 'pie',
+        radius: ['38%', '65%'],
+        center: ['50%', '43%'],
+        label: { show: analysisForm.showLabel, formatter: '{b}: {d}%', color: '#334155' },
+        data: labels.map((name, index) => ({ name, value: values[index] || 0 }))
+      }]
+    }, true)
+    return
+  }
+  if (chartType.value === 'horizontalBar') {
+    chart.setOption({
+      ...common,
+      grid: { left: 92, right: 42, top: 36, bottom: labels.length > 12 ? 56 : 30 },
+      dataZoom: labels.length > 12 ? [
+        { type: 'inside', yAxisIndex: 0, start: 0, end: Math.max(35, Math.floor(1200 / labels.length)) },
+        { type: 'slider', yAxisIndex: 0, width: 16, right: 10, start: 0, end: Math.max(35, Math.floor(1200 / labels.length)) }
+      ] : [],
+      xAxis: { type: 'value' },
+      yAxis: {
+        type: 'category',
+        data: labels,
+        axisLabel: { width: 82, overflow: 'truncate', formatter: formatAxisLabel }
+      },
+      series: [{
+        name: '分析结果',
+        type: 'bar',
+        data: values,
+        label: { show: analysisForm.showLabel, position: 'right' },
+        barWidth: 18,
+        itemStyle: { color: '#1677ff', borderRadius: [0, 6, 6, 0] }
+      }]
+    }, true)
+    return
+  }
+  chart.setOption({
+    ...common,
+    grid: { left: 58, right: 28, top: 42, bottom: 72 },
+    dataZoom: labels.length > 10 ? [
+      { type: 'inside', start: 0, end: Math.max(35, Math.floor(1000 / labels.length)) },
+      { type: 'slider', height: 18, bottom: 12, start: 0, end: Math.max(35, Math.floor(1000 / labels.length)) }
+    ] : [],
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: {
+        interval: 0,
+        rotate: labels.length > 8 ? 32 : 0,
+        width: 90,
+        overflow: 'truncate',
+        formatter: formatAxisLabel
+      }
+    },
+    yAxis: { type: 'value' },
+    series: [{
+      name: '分析结果',
+      type: chartType.value,
+      smooth: chartType.value === 'line',
+      data: values,
+      label: { show: analysisForm.showLabel, position: 'top' },
+      barWidth: 34,
+      areaStyle: chartType.value === 'line' ? { color: 'rgba(22,119,255,.12)' } : undefined,
+      itemStyle: { color: '#1677ff', borderRadius: chartType.value === 'bar' ? [6, 6, 0, 0] : 0 }
+    }]
+  }, true)
+}
+
+function renderPie(el, labels, values, colors) {
+  if (!el) return
+  const chart = getChart(el)
+  if (!values?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  chart.setOption({
+    color: colors,
+    tooltip: { trigger: 'item' },
+    legend: {
+      bottom: 0,
+      left: 'center',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 16,
+      textStyle: { color: '#4b5563', fontSize: 12 }
+    },
+    series: [{
+      type: 'pie',
+      radius: ['48%', '72%'],
+      center: ['50%', '45%'],
+      label: { show: false },
+      labelLine: { show: false },
+      data: labels.map((name, i) => ({ name, value: values[i] || 0 }))
+    }]
+  })
+}
+
+function renderDonut(el, data) {
+  if (!el) return
+  const chart = getChart(el)
+  if (!data?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  chart.setOption({
+    color: ['#1677ff', '#34c759', '#ff6b6b'],
+    tooltip: { trigger: 'item' },
+    legend: {
+      bottom: 0,
+      left: 'center',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 12,
+      textStyle: { color: '#4b5563', fontSize: 12 }
+    },
+    series: [{
+      type: 'pie',
+      radius: ['50%', '72%'],
+      center: ['50%', '45%'],
+      label: { show: false },
+      labelLine: { show: false },
+      data
+    }]
+  })
+}
+
+function renderLine(el, rows) {
+  if (!el) return
+  const chart = getChart(el)
+  if (!rows?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  chart.setOption({
+    grid: { left: 42, right: 18, top: 32, bottom: 36 },
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: rows.map(i => i.date), boundaryGap: false },
+    yAxis: { type: 'value' },
+    series: [{ name: '数据行数', type: 'line', smooth: true, data: rows.map(i => i.value), areaStyle: { color: 'rgba(22,119,255,.12)' }, lineStyle: { width: 3 }, itemStyle: { color: '#1677ff' } }]
+  })
+}
+
+function renderBar(el, labels, values, name) {
+  if (!el) return
+  const chart = getChart(el)
+  if (!values?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  chart.setOption({
+    grid: { left: 42, right: 18, top: 32, bottom: 46 },
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: {
+        interval: 0,
+        hideOverlap: true,
+        color: '#5b667a',
+        fontSize: 11,
+        width: 58,
+        overflow: 'truncate',
+        formatter: formatAxisLabel
+      }
+    },
+    yAxis: { type: 'value' },
+    series: [{ name, type: 'bar', data: values, barWidth: 34, itemStyle: { color: '#1677ff', borderRadius: [6, 6, 0, 0] } }]
+  })
+}
+
+function getChart(el) {
+  return echarts.getInstanceByDom(el) || echarts.init(el)
+}
+
+function chartElements() {
+  return [
+    fileTypeChart.value,
+    qualityChart.value,
+    trendChart.value,
+    fieldChart.value,
+    analysisChart.value,
+    visualFileTypeChart.value,
+    visualQualityChart.value,
+    visualTrendChart.value,
+    visualFieldChart.value
+  ].filter(Boolean)
+}
+
+function resizeCharts() {
+  chartElements().forEach(el => echarts.getInstanceByDom(el)?.resize())
+}
+
+function disposeCharts() {
+  chartElements().forEach(el => echarts.getInstanceByDom(el)?.dispose())
+}
+
+function emptyChartOption() {
+  return {
+    title: {
+      text: '暂无数据',
+      left: 'center',
+      top: 'middle',
+      textStyle: { color: '#98a2b3', fontSize: 14, fontWeight: 400 }
+    },
+    xAxis: { show: false },
+    yAxis: { show: false },
+    series: []
+  }
+}
+
+function formatAxisLabel(value) {
+  const text = String(value)
+  if (/^[\u4e00-\u9fa5]+数据$/.test(text) && text.length <= 5) {
+    return text.replace('数据', '')
+  }
+  return text.length > 8 ? `${text.slice(0, 8)}...` : text
+}
+
+onMounted(async () => {
+  if (isLoggedIn.value) {
+    await refreshAll()
+    await loadHealth()
+  }
+  window.addEventListener('resize', resizeCharts)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', resizeCharts)
+  disposeCharts()
+})
+</script>

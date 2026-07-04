@@ -15,7 +15,7 @@ Data-clean-web
 
 - 后端：Spring Boot 2.7、Spring Data JPA、MySQL、Apache POI、Commons CSV
 - 前端：Vue 3、Vite、Element Plus、ECharts、Axios
-- 数据库：MySQL 8，账号 `root`，密码 `123456`
+- 数据库：MySQL 8，账号和密码通过 `DB_USERNAME`、`DB_PASSWORD` 环境变量配置
 - 文件处理：支持 `.csv`、`.xlsx`、`.xls`
 
 ## 核心功能
@@ -73,7 +73,7 @@ http://localhost:5173
 
 ```text
 用户名：admin
-密码：123456
+密码：请在本地演示环境中自行配置，勿将真实密码提交到公开仓库
 ```
 
 当前系统用于毕业设计演示，登录注册为轻量演示逻辑，方便本地开发和答辩展示。

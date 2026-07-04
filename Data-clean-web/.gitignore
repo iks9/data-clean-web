@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Frontend build output
+frontend/dist/
+
+# Backend build output
+backend/target/
+
+# Runtime uploads and logs
+uploads/
+backend/uploads/
+*.log
+*.err.log
+*.out.log
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Environment overrides
+.env
+.env.*

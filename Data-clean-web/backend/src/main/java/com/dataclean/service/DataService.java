@@ -1,0 +1,1137 @@
+package com.dataclean.service;
+
+import com.dataclean.dto.CleanRequest;
+import com.dataclean.entity.DataFile;
+import com.dataclean.entity.DataRow;
+import com.dataclean.repository.DataFileRepository;
+import com.dataclean.repository.DataRowRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.apache.poi.ss.usermodel.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import javax.annotation.PostConstruct;
+import java.io.*;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.text.DecimalFormat;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+@Service
+public class DataService {
+    private final DataFileRepository fileRepository;
+    private final DataRowRepository rowRepository;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final LocalDateTime startedAt = LocalDateTime.now();
+
+    @Value("${app.upload-dir:uploads}")
+    private String uploadDir;
+
+    @Value("${app.init-demo:false}")
+    private boolean initDemo;
+
+    @Value("${server.port:8088}")
+    private String serverPort;
+
+    @Value("${spring.servlet.multipart.max-file-size:50MB}")
+    private String maxFileSize;
+
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository) {
+        this.fileRepository = fileRepository;
+        this.rowRepository = rowRepository;
+    }
+
+    @PostConstruct
+    public void initDemoData() throws Exception {
+        if (!initDemo) {
+            return;
+        }
+        if (fileRepository.count() > 0 && rowRepository.count() > 0) {
+            return;
+        }
+        createDemoFile("sales_2026.csv", "CSV", demoSalesRows());
+        createDemoFile("student_score.xlsx", "Excel", demoScoreRows());
+        createDemoFile("order_data.csv", "CSV", demoOrderRows());
+    }
+
+    public Map<String, Object> login(String username) {
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("token", "demo-token-" + System.currentTimeMillis());
+        data.put("username", username == null || username.trim().isEmpty() ? "admin" : username);
+        data.put("role", "管理员");
+        return data;
+    }
+
+    public Map<String, Object> dashboard() {
+        List<DataFile> files = fileRepository.findAll();
+        long rows = files.stream().mapToLong(f -> safeLong(f.getRowCount())).sum();
+        int abnormal = files.stream().mapToInt(f -> safeInt(f.getMissingCells())).sum();
+        int fields = files.stream().mapToInt(f -> safeInt(f.getFieldCount())).sum();
+        double completeRate = rows == 0 || fields == 0 ? 100 : Math.max(0, 100 - (abnormal * 100.0 / Math.max(rows * fields, 1)));
+        long todayUpload = files.stream()
+                .filter(f -> f.getUploadTime() != null && LocalDate.now().equals(f.getUploadTime().toLocalDate()))
+                .count();
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("fileTotal", files.size());
+        data.put("todayUpload", todayUpload);
+        data.put("rowTotal", rows);
+        data.put("abnormalTotal", abnormal);
+        data.put("recentFiles", fileRepository.findTop6ByOrderByUploadTimeDesc());
+        data.put("fileTypeChart", countFileType(files));
+        data.put("qualityChart", files.isEmpty() ? Collections.emptyList() : Arrays.asList(
+                item("完整数据", round(completeRate)),
+                item("缺失数据", round(Math.max(0, 100 - completeRate))),
+                item("重复数据", files.stream().mapToInt(f -> safeInt(f.getDuplicateRows())).sum())
+        ));
+        data.put("trendChart", buildRowTrend(files));
+        data.put("fieldChart", buildFieldChart(files));
+        return data;
+    }
+
+    public List<DataFile> listFiles() {
+        return fileRepository.findAll().stream()
+                .sorted(Comparator.comparing(DataFile::getUploadTime).reversed())
+                .collect(Collectors.toList());
+    }
+
+    public Map<String, Object> health() {
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        LocalDateTime checkedAt = LocalDateTime.now();
+        Runtime runtime = Runtime.getRuntime();
+        long maxMemory = runtime.maxMemory();
+        long totalMemory = runtime.totalMemory();
+        long freeMemory = runtime.freeMemory();
+        long usedMemory = totalMemory - freeMemory;
+        data.put("service", "UP");
+        data.put("startedAt", startedAt.toString());
+        data.put("checkedAt", checkedAt.toString());
+        data.put("uptimeSeconds", Duration.between(startedAt, checkedAt).getSeconds());
+        data.put("serverPort", serverPort);
+        data.put("maxUploadSize", maxFileSize);
+        data.put("javaVersion", System.getProperty("java.version"));
+        data.put("osName", System.getProperty("os.name"));
+        data.put("availableProcessors", runtime.availableProcessors());
+        data.put("memoryUsedMb", bytesToMb(usedMemory));
+        data.put("memoryTotalMb", bytesToMb(totalMemory));
+        data.put("memoryMaxMb", bytesToMb(maxMemory));
+        data.put("memoryUsedRate", maxMemory == 0 ? 0 : round(usedMemory * 100.0 / maxMemory));
+        try {
+            long fileCount = fileRepository.count();
+            long rowCount = rowRepository.count();
+            data.put("database", "UP");
+            data.put("fileCount", fileCount);
+            data.put("rowCount", rowCount);
+        } catch (Exception e) {
+            data.put("database", "DOWN");
+            data.put("databaseError", e.getMessage());
+            data.put("fileCount", 0);
+            data.put("rowCount", 0);
+        }
+        Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
+        data.put("uploadDir", uploadPath.toString());
+        data.put("uploadDirExists", Files.exists(uploadPath));
+        data.put("uploadDirWritable", Files.exists(uploadPath) && Files.isWritable(uploadPath));
+        try {
+            Path storePath = Files.exists(uploadPath) ? uploadPath : uploadPath.getParent();
+            if (storePath != null && Files.exists(storePath)) {
+                long total = Files.getFileStore(storePath).getTotalSpace();
+                long usable = Files.getFileStore(storePath).getUsableSpace();
+                long used = Math.max(total - usable, 0);
+                data.put("diskTotalMb", bytesToMb(total));
+                data.put("diskUsableMb", bytesToMb(usable));
+                data.put("diskUsedRate", total == 0 ? 0 : round(used * 100.0 / total));
+            }
+        } catch (Exception e) {
+            data.put("diskError", e.getMessage());
+        }
+        return data;
+    }
+
+    @Transactional
+    public Map<String, Object> recalculateStats() throws Exception {
+        List<DataFile> files = fileRepository.findAll();
+        long totalRows = 0;
+        int updated = 0;
+        for (DataFile file : files) {
+            List<Map<String, String>> rows = rowsOf(file.getId());
+            file.setRowCount((long) rows.size());
+            file.setFieldCount(rows.isEmpty() ? 0 : rows.get(0).keySet().size());
+            file.setMissingCells(countMissing(rows));
+            file.setDuplicateRows(countDuplicates(rows));
+            file.setCleanedRows(rows.size());
+            fileRepository.save(file);
+            totalRows += rows.size();
+            updated++;
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("updatedFiles", updated);
+        result.put("checkedRows", totalRows);
+        result.put("checkedAt", LocalDateTime.now().toString());
+        return result;
+    }
+
+    @Transactional
+    public void deleteFile(Long fileId) throws IOException {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        rowRepository.deleteByFileId(fileId);
+        fileRepository.deleteById(fileId);
+        if (file.getStoragePath() != null && !file.getStoragePath().startsWith("demo/")) {
+            Files.deleteIfExists(Paths.get(file.getStoragePath()));
+        }
+    }
+
+    @Transactional
+    public int deleteFiles(List<Long> fileIds) throws IOException {
+        List<Long> ids = normalizeIds(fileIds);
+        for (Long id : ids) {
+            deleteFile(id);
+        }
+        return ids.size();
+    }
+
+    @Transactional
+    public DataFile upload(MultipartFile file) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("上传文件不能为空");
+        }
+        Path uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Files.createDirectories(uploadRoot);
+        String original = file.getOriginalFilename() == null ? "data.csv" : Paths.get(file.getOriginalFilename()).getFileName().toString();
+        String ext = extension(original);
+        Path target = uploadRoot.resolve(System.currentTimeMillis() + "_" + original).normalize();
+        if (!target.startsWith(uploadRoot)) {
+            throw new IllegalArgumentException("文件名不合法");
+        }
+        try (InputStream input = file.getInputStream()) {
+            Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        List<Map<String, String>> rows;
+        if ("csv".equalsIgnoreCase(ext)) {
+            rows = parseCsv(target);
+        } else if ("xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext)) {
+            rows = parseExcel(target);
+        } else {
+            throw new IllegalArgumentException("仅支持 CSV、XLS、XLSX 文件");
+        }
+
+        DataFile df = new DataFile();
+        df.setFileName(original);
+        df.setFileType("csv".equalsIgnoreCase(ext) ? "CSV" : "Excel");
+        df.setFileSize(file.getSize());
+        df.setStoragePath(target.toString());
+        saveRowsAndStats(df, rows, "处理完成");
+        return df;
+    }
+
+    public Map<String, Object> preview(Long fileId, int page, int size) throws Exception {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(Math.max(page - 1, 0), size));
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        for (DataRow row : rowPage.getContent()) {
+            rows.add(jsonToMap(row.getRowJson()));
+        }
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("file", file);
+        data.put("headers", headersFor(fileId, rows));
+        data.put("rows", rows);
+        data.put("total", rowPage.getTotalElements());
+        data.put("page", page);
+        data.put("size", size);
+        return data;
+    }
+
+    @Transactional
+    public Map<String, Object> clean(Long fileId, CleanRequest request) throws Exception {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        List<DataRow> dbRows = rowRepository.findByFileIdOrderByRowIndexAsc(fileId);
+        Set<String> seen = new HashSet<String>();
+        List<Map<String, String>> cleaned = new ArrayList<Map<String, String>>();
+        int duplicates = 0;
+        int filled = 0;
+        int emptyRows = 0;
+        int normalizedDates = 0;
+        int normalizedNumbers = 0;
+        for (DataRow dbRow : dbRows) {
+            Map<String, String> row = jsonToMap(dbRow.getRowJson());
+            if (request.isRemoveEmptyRows() && isEmptyRow(row)) {
+                emptyRows++;
+                continue;
+            }
+            Map<String, String> next = new LinkedHashMap<String, String>();
+            for (Map.Entry<String, String> entry : row.entrySet()) {
+                if (!shouldCleanField(request, entry.getKey())) {
+                    next.put(entry.getKey(), entry.getValue());
+                    continue;
+                }
+                String fieldType = cleanFieldType(request.getDefaultFieldType());
+                String value = entry.getValue();
+                if (request.isRemoveInvisibleChars() && value != null) {
+                    value = removeInvisibleChars(value);
+                }
+                if (request.isFullWidthToHalfWidth() && value != null) {
+                    value = toHalfWidth(value);
+                }
+                if (request.isTrimSpaces() && value != null) {
+                    value = value.trim().replaceAll("\\s+", " ");
+                }
+                boolean structuredValue = false;
+                boolean dateColumn = isDateField(entry.getKey());
+                boolean numberColumn = isNumberField(entry.getKey());
+                boolean identifierColumn = isIdentifierField(entry.getKey());
+                if (request.isNormalizeDate() && value != null && ("auto".equals(fieldType) || "date".equals(fieldType) || dateColumn)) {
+                    String normalizedDate = normalizeDateValue(value);
+                    if (!normalizedDate.equals(value)) {
+                        value = normalizedDate;
+                        normalizedDates++;
+                        structuredValue = true;
+                    }
+                }
+                if (request.isNormalizeNumber() && value != null && !dateColumn && !identifierColumn && ("auto".equals(fieldType) || "number".equals(fieldType) || numberColumn)) {
+                    String normalizedNumber = normalizeNumberValue(value, entry.getKey());
+                    if (!normalizedNumber.equals(value)) {
+                        value = normalizedNumber;
+                        normalizedNumbers++;
+                        structuredValue = true;
+                    }
+                }
+                if (request.isNormalizeSeparators() && value != null && !structuredValue && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                    value = normalizeSeparators(value, request.getTargetSeparator());
+                }
+                if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                    value = applyTextCase(value, request.getTextCase());
+                }
+                if (request.isFillBlank() && (value == null || value.trim().isEmpty())) {
+                    value = request.getFillValue();
+                    filled++;
+                }
+                next.put(entry.getKey(), value);
+            }
+            String sign = mapper.writeValueAsString(next);
+            if (request.isRemoveDuplicates() && seen.contains(sign)) {
+                duplicates++;
+                continue;
+            }
+            seen.add(sign);
+            cleaned.add(next);
+        }
+        rowRepository.deleteByFileId(fileId);
+        saveRows(file.getId(), cleaned);
+        file.setRowCount((long) cleaned.size());
+        file.setCleanedRows(cleaned.size());
+        file.setDuplicateRows(duplicates);
+        file.setMissingCells(countMissing(cleaned));
+        file.setStatus("清洗完成");
+        fileRepository.save(file);
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("removedDuplicates", duplicates);
+        result.put("removedEmptyRows", emptyRows);
+        result.put("filledBlanks", filled);
+        result.put("normalizedDates", normalizedDates);
+        result.put("normalizedNumbers", normalizedNumbers);
+        result.put("cleanRows", cleaned.size());
+        result.put("rules", request);
+        return result;
+    }
+
+    public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {
+        List<Map<String, String>> rows = rowsOf(fileId);
+        if (rows.isEmpty()) {
+            return chartData(Collections.<String>emptyList(), Collections.<Number>emptyList());
+        }
+        if (dimension == null || dimension.trim().isEmpty()) {
+            dimension = rows.get(0).keySet().iterator().next();
+        }
+        final String groupField = dimension;
+        final String valueField = measure;
+        String agg = aggregate == null ? "count" : aggregate.toLowerCase();
+        int maxSize = Math.max(5, Math.min(limit <= 0 ? 20 : limit, 50));
+        Map<String, AggregateBucket> grouped = new LinkedHashMap<String, AggregateBucket>();
+        int numericTotal = 0;
+        for (Map<String, String> row : rows) {
+            String label = valueOrUnknown(row.get(groupField));
+            AggregateBucket bucket = grouped.get(label);
+            if (bucket == null) {
+                bucket = new AggregateBucket(label);
+                grouped.put(label, bucket);
+            }
+            bucket.count++;
+            BigDecimal number = toNumber(row.get(valueField));
+            if (number != null) {
+                bucket.sum = bucket.sum.add(number);
+                bucket.numericCount++;
+                numericTotal++;
+            }
+        }
+
+        List<AggregateBucket> buckets = new ArrayList<AggregateBucket>(grouped.values());
+        final String finalAgg = agg;
+        Collections.sort(buckets, (a, b) -> bucketValue(b, finalAgg).compareTo(bucketValue(a, finalAgg)));
+
+        List<AggregateBucket> display = new ArrayList<AggregateBucket>();
+        AggregateBucket other = new AggregateBucket("其他");
+        for (int i = 0; i < buckets.size(); i++) {
+            if (i < maxSize) {
+                display.add(buckets.get(i));
+            } else {
+                other.count += buckets.get(i).count;
+                other.sum = other.sum.add(buckets.get(i).sum);
+                other.numericCount += buckets.get(i).numericCount;
+            }
+        }
+        if (other.count > 0) {
+            display.add(other);
+        }
+
+        List<String> labels = new ArrayList<String>();
+        List<Number> values = new ArrayList<Number>();
+        for (AggregateBucket bucket : display) {
+            labels.add(bucket.label);
+            values.add(bucketValue(bucket, agg));
+        }
+        Map<String, Object> result = chartData(labels, values);
+        result.put("dimension", dimension);
+        result.put("measure", measure);
+        result.put("aggregate", agg);
+        result.put("totalGroups", grouped.size());
+        result.put("displayGroups", labels.size());
+        result.put("numericMeasure", numericTotal > 0);
+        if (("sum".equals(agg) || "avg".equals(agg)) && numericTotal == 0) {
+            result.put("warning", "当前指标字段不是数值型字段，不能进行求和或平均值统计。");
+        }
+        return result;
+    }
+
+    public Map<String, Object> report(Long fileId) throws Exception {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        Map<String, Object> preview = preview(fileId, 1, 5);
+        Map<String, Object> profile = profile(fileId);
+        Map<String, Object> report = new LinkedHashMap<String, Object>();
+        report.put("title", file.getFileName() + " 数据质量报告");
+        report.put("summary", "该文件共 " + file.getRowCount() + " 行，" + file.getFieldCount() + " 个字段，当前状态为：" + file.getStatus() + "。");
+        report.put("quality", "缺失单元格：" + file.getMissingCells() + "，重复行：" + file.getDuplicateRows() + "，清洗后行数：" + file.getCleanedRows() + "。");
+        report.put("preview", preview.get("rows"));
+        report.put("fields", profile.get("fields"));
+        report.put("suggestion", "该报告基于当前文件元数据和字段质量生成。若需要业务趋势、分类汇总或图表结论，请在统计分析模块选择维度和指标后生成图表。");
+        return report;
+    }
+
+    public Map<String, Object> profile(Long fileId) throws Exception {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        List<Map<String, String>> rows = rowsOf(fileId);
+        List<String> headers = headersFor(fileId, rows);
+        List<Map<String, Object>> fields = new ArrayList<Map<String, Object>>();
+        for (String header : headers) {
+            int missing = 0;
+            int numeric = 0;
+            BigDecimal sum = BigDecimal.ZERO;
+            BigDecimal min = null;
+            BigDecimal max = null;
+            Set<String> unique = new LinkedHashSet<String>();
+            for (Map<String, String> row : rows) {
+                String value = row.get(header);
+                if (value == null || value.trim().isEmpty()) {
+                    missing++;
+                    continue;
+                }
+                unique.add(value.trim());
+                BigDecimal number = toNumber(value);
+                if (number != null) {
+                    numeric++;
+                    sum = sum.add(number);
+                    min = min == null || number.compareTo(min) < 0 ? number : min;
+                    max = max == null || number.compareTo(max) > 0 ? number : max;
+                }
+            }
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("name", header);
+            item.put("missing", missing);
+            item.put("unique", unique.size());
+            item.put("numeric", numeric);
+            item.put("missingRate", rows.isEmpty() ? 0 : round(missing * 100.0 / rows.size()));
+            item.put("type", numeric > rows.size() * 0.6 ? "数值型" : "文本型");
+            item.put("min", min);
+            item.put("max", max);
+            item.put("avg", numeric == 0 ? null : sum.divide(new BigDecimal(numeric), 2, BigDecimal.ROUND_HALF_UP));
+            fields.add(item);
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("fields", fields);
+        result.put("rowCount", rows.size());
+        result.put("fieldCount", headers.size());
+        result.put("missingCells", countMissing(rows));
+        result.put("duplicateRows", countDuplicates(rows));
+        return result;
+    }
+
+    public byte[] exportCsv(Long fileId) throws Exception {
+        List<Map<String, String>> rows = rowsOf(fileId);
+        List<String> headers = headersFor(fileId, rows);
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF');
+        appendCsvLine(sb, headers);
+        for (Map<String, String> row : rows) {
+            List<String> values = new ArrayList<String>();
+            for (String header : headers) {
+                values.add(row.get(header));
+            }
+            appendCsvLine(sb, values);
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public String exportCsvFileName(Long fileId) {
+        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        return safeZipName(file.getFileName()) + ".csv";
+    }
+
+    public byte[] exportBatchZip(List<Long> fileIds) throws Exception {
+        List<Long> ids = normalizeIds(fileIds);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Map<String, Integer> usedNames = new HashMap<String, Integer>();
+        try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+            for (Long id : ids) {
+                DataFile file = fileRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("文件不存在：" + id));
+                String fileName = uniqueCsvName(safeZipName(file.getFileName()), usedNames);
+                zip.putNextEntry(new ZipEntry(fileName));
+                zip.write(exportCsv(id));
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
+    public byte[] exportReportDoc(Long fileId) throws Exception {
+        Map<String, Object> report = report(fileId);
+        StringBuilder html = new StringBuilder();
+        html.append("<html><head><meta charset='UTF-8'><style>");
+        html.append("body{font-family:Microsoft YaHei,Arial;line-height:1.7;color:#111827;}h1{font-size:22px;}table{border-collapse:collapse;width:100%;margin-top:12px;}td,th{border:1px solid #d9e2ef;padding:8px;text-align:left;}th{background:#f3f6fb;}");
+        html.append("</style></head><body>");
+        html.append("<h1>").append(escapeHtml(String.valueOf(report.get("title")))).append("</h1>");
+        html.append("<p>").append(escapeHtml(String.valueOf(report.get("summary")))).append("</p>");
+        html.append("<p>").append(escapeHtml(String.valueOf(report.get("quality")))).append("</p>");
+        html.append("<p>").append(escapeHtml(String.valueOf(report.get("suggestion")))).append("</p>");
+        html.append("<h2>字段质量画像</h2><table><tr><th>字段名</th><th>类型</th><th>缺失数</th><th>缺失率</th><th>唯一值</th><th>平均值</th></tr>");
+        Object fields = report.get("fields");
+        if (fields instanceof List) {
+            for (Object obj : (List<?>) fields) {
+                Map<?, ?> field = (Map<?, ?>) obj;
+                html.append("<tr><td>").append(escapeHtml(String.valueOf(field.get("name")))).append("</td>")
+                        .append("<td>").append(escapeHtml(String.valueOf(field.get("type")))).append("</td>")
+                        .append("<td>").append(field.get("missing")).append("</td>")
+                        .append("<td>").append(field.get("missingRate")).append("%</td>")
+                        .append("<td>").append(field.get("unique")).append("</td>")
+                        .append("<td>").append(field.get("avg") == null ? "-" : field.get("avg")).append("</td></tr>");
+            }
+        }
+        html.append("</table></body></html>");
+        return html.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void createDemoFile(String name, String type, List<Map<String, String>> rows) throws Exception {
+        DataFile file = new DataFile();
+        file.setFileName(name);
+        file.setFileType(type);
+        file.setFileSize((long) rows.size() * 128);
+        file.setStoragePath("demo/" + name);
+        saveRowsAndStats(file, rows, "处理完成");
+    }
+
+    private void saveRowsAndStats(DataFile file, List<Map<String, String>> rows, String status) throws Exception {
+        file.setRowCount((long) rows.size());
+        file.setFieldCount(rows.isEmpty() ? 0 : rows.get(0).keySet().size());
+        file.setStatus(status);
+        file.setUploadTime(LocalDateTime.now().minusMinutes(new Random().nextInt(220)));
+        file.setMissingCells(countMissing(rows));
+        file.setDuplicateRows(countDuplicates(rows));
+        file.setCleanedRows(rows.size());
+        fileRepository.save(file);
+        saveRows(file.getId(), rows);
+    }
+
+    private void saveRows(Long fileId, List<Map<String, String>> rows) throws Exception {
+        List<DataRow> entities = new ArrayList<DataRow>();
+        int i = 1;
+        for (Map<String, String> row : rows) {
+            DataRow entity = new DataRow();
+            entity.setFileId(fileId);
+            entity.setRowIndex(i++);
+            entity.setRowJson(mapper.writeValueAsString(row));
+            entities.add(entity);
+        }
+        rowRepository.saveAll(entities);
+    }
+
+    private List<Long> normalizeIds(List<Long> fileIds) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            throw new IllegalArgumentException("请选择需要批量操作的文件");
+        }
+        return fileIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.collectingAndThen(Collectors.toList(), ids -> {
+                    if (ids.isEmpty()) {
+                        throw new IllegalArgumentException("请选择需要批量操作的文件");
+                    }
+                    return ids;
+                }));
+    }
+
+    private String safeZipName(String fileName) {
+        String name = fileName == null || fileName.trim().isEmpty() ? "data" : fileName.trim();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            name = name.substring(0, dot);
+        }
+        return name.replaceAll("[\\\\/:*?\"<>|]", "_");
+    }
+
+    private String uniqueCsvName(String baseName, Map<String, Integer> usedNames) {
+        String normalized = baseName == null || baseName.trim().isEmpty() ? "data" : baseName.trim();
+        int count = usedNames.getOrDefault(normalized, 0) + 1;
+        usedNames.put(normalized, count);
+        return count == 1 ? normalized + ".csv" : normalized + "(" + count + ").csv";
+    }
+
+    private List<String> headersFor(Long fileId, List<Map<String, String>> loadedRows) throws Exception {
+        if (loadedRows != null && !loadedRows.isEmpty()) {
+            return new ArrayList<String>(loadedRows.get(0).keySet());
+        }
+        Page<DataRow> firstPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(0, 1));
+        if (!firstPage.getContent().isEmpty()) {
+            return new ArrayList<String>(jsonToMap(firstPage.getContent().get(0).getRowJson()).keySet());
+        }
+        return Collections.emptyList();
+    }
+
+    private List<Map<String, String>> parseCsv(Path path) throws IOException {
+        String text = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+        try (CSVParser parser = CSVParser.parse(text, CSVFormat.DEFAULT.withFirstRecordAsHeader().withTrim())) {
+            List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+            for (CSVRecord record : parser) {
+                Map<String, String> row = new LinkedHashMap<String, String>();
+                for (String header : parser.getHeaderMap().keySet()) {
+                    row.put(cleanHeader(header), record.get(header));
+                }
+                rows.add(row);
+            }
+            return rows;
+        }
+    }
+
+    private List<Map<String, String>> parseExcel(Path path) throws IOException {
+        try (InputStream in = Files.newInputStream(path); Workbook workbook = WorkbookFactory.create(in)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            Row headerRow = sheet.getRow(0);
+        if (headerRow == null) {
+            return Collections.emptyList();
+        }
+        List<String> headers = new ArrayList<String>();
+        for (Cell cell : headerRow) {
+            headers.add(cleanHeader(cellValue(cell)));
+        }
+            List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row excelRow = sheet.getRow(i);
+                if (excelRow == null) {
+                    continue;
+                }
+                Map<String, String> row = new LinkedHashMap<String, String>();
+                for (int c = 0; c < headers.size(); c++) {
+                    row.put(headers.get(c), cellValue(excelRow.getCell(c)));
+                }
+                rows.add(row);
+            }
+            return rows;
+        }
+    }
+
+    private String cellValue(Cell cell) {
+        if (cell == null) return "";
+        if (cell.getCellType() == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return cell.getLocalDateTimeCellValue().toLocalDate().toString();
+            }
+            return BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        }
+        if (cell.getCellType() == CellType.BOOLEAN) return String.valueOf(cell.getBooleanCellValue());
+        if (cell.getCellType() == CellType.FORMULA) return cell.getCellFormula();
+        return cell.getStringCellValue();
+    }
+
+    private Map<String, String> jsonToMap(String json) throws IOException {
+        Map<String, String> raw = mapper.readValue(json, new TypeReference<LinkedHashMap<String, String>>() {});
+        Map<String, String> cleaned = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> entry : raw.entrySet()) {
+            cleaned.put(cleanHeader(entry.getKey()), entry.getValue());
+        }
+        return cleaned;
+    }
+
+    private List<Map<String, String>> rowsOf(Long fileId) throws Exception {
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        for (DataRow row : rowRepository.findByFileIdOrderByRowIndexAsc(fileId)) {
+            rows.add(jsonToMap(row.getRowJson()));
+        }
+        return rows;
+    }
+
+    private int countMissing(List<Map<String, String>> rows) {
+        int count = 0;
+        for (Map<String, String> row : rows) {
+            for (String value : row.values()) {
+                if (value == null || value.trim().isEmpty()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private int countDuplicates(List<Map<String, String>> rows) throws Exception {
+        Set<String> seen = new HashSet<String>();
+        int count = 0;
+        for (Map<String, String> row : rows) {
+            String sign = mapper.writeValueAsString(row);
+            if (!seen.add(sign)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private String normalizeSeparators(String value, String separator) {
+        if (value == null) return null;
+        String sep = separator == null || separator.isEmpty() ? "," : separator;
+        String normalized = value.replace("，", sep)
+                .replace("、", sep)
+                .replace("/", sep)
+                .replace("；", sep)
+                .replace(";", sep)
+                .replaceAll("\\s+", sep)
+                .replaceAll(java.util.regex.Pattern.quote(sep) + "+", sep);
+        if (normalized.startsWith(sep)) normalized = normalized.substring(sep.length());
+        if (normalized.endsWith(sep)) normalized = normalized.substring(0, normalized.length() - sep.length());
+        return normalized;
+    }
+
+    private boolean isEmptyRow(Map<String, String> row) {
+        for (String value : row.values()) {
+            if (value != null && !value.trim().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean shouldCleanField(CleanRequest request, String fieldName) {
+        if (request.getTargetFields() == null || request.getTargetFields().isEmpty()) {
+            return true;
+        }
+        return request.getTargetFields().contains(fieldName);
+    }
+
+    private String cleanFieldType(String fieldType) {
+        if ("text".equalsIgnoreCase(fieldType)) return "text";
+        if ("number".equalsIgnoreCase(fieldType)) return "number";
+        if ("date".equalsIgnoreCase(fieldType)) return "date";
+        return "auto";
+    }
+
+    private String removeInvisibleChars(String value) {
+        return value.replace("\u00A0", " ")
+                .replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "")
+                .replaceAll("[\\u200B-\\u200D\\uFEFF]", "");
+    }
+
+    private String toHalfWidth(String value) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == 12288) {
+                builder.append(' ');
+            } else if (c >= 65281 && c <= 65374) {
+                builder.append((char) (c - 65248));
+            } else {
+                builder.append(c);
+            }
+        }
+        return builder.toString();
+    }
+
+    private String normalizeDateValue(String value) {
+        String text = value.trim()
+                .replace('年', '-')
+                .replace('月', '-')
+                .replace("日", "")
+                .replace('.', '-');
+        text = text.replaceAll("\\s+", " ");
+
+        String normalized = normalizeYearFirstDate(text);
+        if (normalized != null) {
+            return normalized;
+        }
+
+        normalized = normalizeSlashDate(text);
+        if (normalized != null) {
+            return normalized;
+        }
+
+        if (text.matches("^\\d{8}$")) {
+            normalized = buildDate(text.substring(0, 4), text.substring(4, 6), text.substring(6, 8), null);
+            if (normalized != null) {
+                return normalized;
+            }
+        }
+        return value;
+    }
+
+    private String normalizeYearFirstDate(String text) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})(?:\\s+(\\d{1,2}:\\d{1,2}(?::\\d{1,2})?))?$")
+                .matcher(text);
+        if (!matcher.matches()) {
+            return null;
+        }
+        return buildDate(matcher.group(1), matcher.group(2), matcher.group(3), matcher.group(4));
+    }
+
+    private String normalizeSlashDate(String text) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^(\\d{1,2})/(\\d{1,2})/(\\d{4})(?:\\s+(\\d{1,2}:\\d{1,2}(?::\\d{1,2})?))?$")
+                .matcher(text);
+        if (!matcher.matches()) {
+            return null;
+        }
+        int first = Integer.parseInt(matcher.group(1));
+        int second = Integer.parseInt(matcher.group(2));
+        int month = first;
+        int day = second;
+        if (first > 12 && second <= 12) {
+            month = second;
+            day = first;
+        }
+        return buildDate(matcher.group(3), String.valueOf(month), String.valueOf(day), matcher.group(4));
+    }
+
+    private String buildDate(String yearText, String monthText, String dayText, String timeText) {
+        try {
+            int year = Integer.parseInt(yearText);
+            int month = Integer.parseInt(monthText);
+            int day = Integer.parseInt(dayText);
+            LocalDate.of(year, month, day);
+            String date = String.format("%04d-%02d-%02d", year, month, day);
+            String time = normalizeTime(timeText);
+            return time == null ? date : date + " " + time;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String normalizeTime(String timeText) {
+        if (timeText == null || timeText.trim().isEmpty()) {
+            return null;
+        }
+        String[] parts = timeText.trim().split(":");
+        int hour = Integer.parseInt(parts[0]);
+        int minute = Integer.parseInt(parts[1]);
+        int second = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+            throw new IllegalArgumentException("Invalid time");
+        }
+        return String.format("%02d:%02d:%02d", hour, minute, second);
+    }
+
+    private String normalizeNumberValue(String value, String fieldName) {
+        String text = value.trim();
+        if (isAgeRangeField(fieldName)) {
+            return normalizeAgeRangeValue(text);
+        }
+        if (text.matches(".*\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}.*") || text.matches("^\\d{1,2}/\\d{1,2}/\\d{4}.*")) {
+            return value;
+        }
+        if (text.matches("^-?\\d+(?:\\.\\d+)?\\s*[-~–—至]\\s*-?\\d+(?:\\.\\d+)?$")) {
+            return value;
+        }
+        String candidate = text.replace("￥", "")
+                .replace("¥", "")
+                .replace("$", "")
+                .replace(",", "")
+                .replace("，", "")
+                .replace("元", "")
+                .replace("周岁", "")
+                .replace("岁", "")
+                .replace("%", "")
+                .trim();
+        if (!candidate.matches("-?\\d+(\\.\\d+)?")) {
+            return value;
+        }
+        return new BigDecimal(candidate).stripTrailingZeros().toPlainString();
+    }
+
+    private String normalizeAgeRangeValue(String value) {
+        String text = value.replaceAll("\\s+", "")
+                .replace('－', '-')
+                .replace('–', '-')
+                .replace('—', '-')
+                .replace('～', '-')
+                .replace('~', '-')
+                .replace("至", "-")
+                .replace("岁", "");
+        java.util.regex.Matcher range = java.util.regex.Pattern.compile("^(\\d{1,3})-(\\d{1,3})$").matcher(text);
+        if (range.matches()) {
+            return range.group(1) + "-" + range.group(2);
+        }
+        java.util.regex.Matcher above = java.util.regex.Pattern.compile("^(\\d{1,3})(?:\\+|以上)$").matcher(text);
+        if (above.matches()) {
+            return above.group(1) + "以上";
+        }
+        return value;
+    }
+
+    private boolean isDateField(String fieldName) {
+        String name = fieldName == null ? "" : fieldName.trim().toLowerCase(Locale.ROOT);
+        return containsAny(name, "日期", "时间", "提交时间", "下单时间", "date", "time");
+    }
+
+    private boolean isNumberField(String fieldName) {
+        String name = fieldName == null ? "" : fieldName.trim().toLowerCase(Locale.ROOT);
+        return containsAny(name, "年龄", "满意度", "推荐意愿", "金额", "价格", "费用", "数量",
+                "评分", "分数", "成绩", "库存", "age", "amount", "price", "qty", "quantity",
+                "score", "count", "number");
+    }
+
+    private boolean isAgeRangeField(String fieldName) {
+        String name = fieldName == null ? "" : fieldName.trim().toLowerCase(Locale.ROOT);
+        return containsAny(name, "年龄段", "年龄区间", "age_range", "age group", "age_group");
+    }
+
+    private boolean isIdentifierField(String fieldName) {
+        String name = fieldName == null ? "" : fieldName.trim().toLowerCase(Locale.ROOT);
+        return containsAny(name, "编号", "单号", "学号", "工号", "身份证", "电话", "手机号",
+                "id", "no", "code", "number");
+    }
+
+    private boolean containsAny(String text, String... words) {
+        for (String word : words) {
+            if (text.contains(word)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String applyTextCase(String value, String textCase) {
+        if ("upper".equalsIgnoreCase(textCase)) {
+            return value.toUpperCase();
+        }
+        if ("lower".equalsIgnoreCase(textCase)) {
+            return value.toLowerCase();
+        }
+        return value;
+    }
+
+    private Map<String, Object> countFileType(List<DataFile> files) {
+        Map<String, Long> counts = files.stream().collect(Collectors.groupingBy(DataFile::getFileType, Collectors.counting()));
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("labels", new ArrayList<String>(counts.keySet()));
+        result.put("values", new ArrayList<Long>(counts.values()));
+        return result;
+    }
+
+    private List<Map<String, Object>> buildRowTrend(List<DataFile> files) {
+        return files.stream()
+                .filter(file -> file.getUploadTime() != null)
+                .sorted(Comparator.comparing(DataFile::getUploadTime))
+                .limit(12)
+                .map(file -> point(file.getUploadTime().toLocalDate().toString().substring(5), safeLong(file.getRowCount())))
+                .collect(Collectors.toList());
+    }
+
+    private List<Map<String, Object>> buildFieldChart(List<DataFile> files) {
+        return files.stream()
+                .sorted(Comparator.comparing(DataFile::getUploadTime).reversed())
+                .limit(8)
+                .map(file -> item(shortName(file.getFileName()), safeInt(file.getFieldCount())))
+                .collect(Collectors.toList());
+    }
+
+    private Map<String, Object> chartData(List<String> labels, List<Number> values) {
+        Map<String, Object> map = new LinkedHashMap<String, Object>();
+        map.put("labels", labels);
+        map.put("values", values);
+        return map;
+    }
+
+    private BigDecimal bucketValue(AggregateBucket bucket, String aggregate) {
+        if ("sum".equalsIgnoreCase(aggregate)) {
+            return bucket.sum;
+        }
+        if ("avg".equalsIgnoreCase(aggregate)) {
+            return bucket.numericCount == 0 ? BigDecimal.ZERO : bucket.sum.divide(new BigDecimal(bucket.numericCount), 2, BigDecimal.ROUND_HALF_UP);
+        }
+        return new BigDecimal(bucket.count);
+    }
+
+    private Map<String, Object> item(String name, Object value) {
+        Map<String, Object> map = new LinkedHashMap<String, Object>();
+        map.put("name", name);
+        map.put("value", value);
+        return map;
+    }
+
+    private Map<String, Object> point(String date, Object value) {
+        Map<String, Object> map = new LinkedHashMap<String, Object>();
+        map.put("date", date);
+        map.put("value", value);
+        return map;
+    }
+
+    private long safeLong(Long value) { return value == null ? 0 : value; }
+    private int safeInt(Integer value) { return value == null ? 0 : value; }
+    private String valueOrUnknown(String value) { return value == null || value.trim().isEmpty() ? "未知" : value; }
+    private long bytesToMb(long value) { return value / 1024 / 1024; }
+    private double round(double value) { return Double.parseDouble(new DecimalFormat("0.##").format(value)); }
+
+    private BigDecimal toNumber(String value) {
+        if (value == null) return null;
+        try {
+            return new BigDecimal(value.replace(",", "").trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String extension(String filename) {
+        int index = filename.lastIndexOf('.');
+        return index < 0 ? "" : filename.substring(index + 1);
+    }
+
+    private String cleanHeader(String header) {
+        if (header == null) {
+            return "";
+        }
+        String value = header.replace("\uFEFF", "").trim();
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        return value;
+    }
+
+    private String shortName(String filename) {
+        if (filename == null || filename.trim().isEmpty()) {
+            return "未命名";
+        }
+        String name = filename;
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            name = name.substring(0, dot);
+        }
+        return name.length() > 8 ? name.substring(0, 8) + "..." : name;
+    }
+
+    private void appendCsvLine(StringBuilder sb, List<String> values) {
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(quoteCsv(values.get(i)));
+        }
+        sb.append('\n');
+    }
+
+    private String quoteCsv(String value) {
+        String text = value == null ? "" : value;
+        return "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+
+    private String escapeHtml(String value) {
+        return value == null ? "" : value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
+    }
+
+    private List<Map<String, String>> demoSalesRows() {
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        String[] cities = {"北京", "上海", "广州", "武汉", "成都", "杭州"};
+        String[] categories = {"电子产品", "家用电器", "服装鞋帽", "办公用品", "食品饮料"};
+        for (int i = 1; i <= 120; i++) {
+            Map<String, String> row = new LinkedHashMap<String, String>();
+            row.put("订单编号", "S2026" + String.format("%04d", i));
+            row.put("商品类别", categories[i % categories.length]);
+            row.put("销售金额", String.valueOf(120 + (i * 37) % 2800));
+            row.put("城市", cities[i % cities.length]);
+            row.put("下单日期", "2026-05-" + String.format("%02d", 1 + i % 20));
+            row.put("技能标签", i % 3 == 0 ? "Java Python MySQL" : "Vue，SpringBoot，ECharts");
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private List<Map<String, String>> demoScoreRows() {
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        for (int i = 1; i <= 56; i++) {
+            Map<String, String> row = new LinkedHashMap<String, String>();
+            row.put("学号", "2026" + String.format("%04d", i));
+            row.put("姓名", "学生" + i);
+            row.put("班级", i % 2 == 0 ? "大数据1班" : "大数据2班");
+            row.put("课程", i % 3 == 0 ? "数据库" : "Java开发");
+            row.put("成绩", String.valueOf(60 + (i * 7) % 40));
+            row.put("考试日期", "2026-06-01");
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private List<Map<String, String>> demoOrderRows() {
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        for (int i = 1; i <= 90; i++) {
+            Map<String, String> row = new LinkedHashMap<String, String>();
+            row.put("订单编号", "ORD" + String.format("%05d", i));
+            row.put("客户类型", i % 4 == 0 ? "" : (i % 2 == 0 ? "企业客户" : "个人客户"));
+            row.put("订单状态", i % 5 == 0 ? "待支付" : "已完成");
+            row.put("订单金额", String.valueOf(80 + i * 18));
+            row.put("地区", i % 3 == 0 ? "华东" : (i % 3 == 1 ? "华中" : "华南"));
+            row.put("来源渠道", i % 2 == 0 ? "网站 / 小程序" : "网站，门店");
+            rows.add(row);
+        }
+        rows.add(new LinkedHashMap<String, String>(rows.get(10)));
+        rows.add(new LinkedHashMap<String, String>(rows.get(20)));
+        return rows;
+    }
+
+    private static class AggregateBucket {
+        private final String label;
+        private int count;
+        private int numericCount;
+        private BigDecimal sum = BigDecimal.ZERO;
+
+        private AggregateBucket(String label) {
+            this.label = label;
+        }
+    }
+}

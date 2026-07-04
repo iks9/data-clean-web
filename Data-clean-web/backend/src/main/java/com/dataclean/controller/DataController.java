@@ -1,0 +1,121 @@
+package com.dataclean.controller;
+
+import com.dataclean.dto.ApiResponse;
+import com.dataclean.dto.CleanRequest;
+import com.dataclean.entity.DataFile;
+import com.dataclean.service.DataService;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api")
+public class DataController {
+    private final DataService dataService;
+
+    public DataController(DataService dataService) {
+        this.dataService = dataService;
+    }
+
+    @GetMapping("/dashboard")
+    public ApiResponse<Map<String, Object>> dashboard() {
+        return ApiResponse.ok(dataService.dashboard());
+    }
+
+    @GetMapping("/files")
+    public ApiResponse<List<DataFile>> files() {
+        return ApiResponse.ok(dataService.listFiles());
+    }
+
+    @GetMapping("/system/health")
+    public ApiResponse<Map<String, Object>> health() {
+        return ApiResponse.ok(dataService.health());
+    }
+
+    @PostMapping("/system/recalculate")
+    public ApiResponse<Map<String, Object>> recalculateStats() throws Exception {
+        return ApiResponse.ok(dataService.recalculateStats());
+    }
+
+    @DeleteMapping("/files/batch")
+    public ApiResponse<String> batchDelete(@RequestBody List<Long> ids) throws Exception {
+        int count = dataService.deleteFiles(ids);
+        return ApiResponse.ok("已删除 " + count + " 个文件");
+    }
+
+    @DeleteMapping("/files/{id}")
+    public ApiResponse<String> delete(@PathVariable Long id) throws Exception {
+        dataService.deleteFile(id);
+        return ApiResponse.ok("删除成功");
+    }
+
+    @PostMapping("/files/upload")
+    public ApiResponse<DataFile> upload(@RequestParam("file") MultipartFile file) throws Exception {
+        return ApiResponse.ok(dataService.upload(file));
+    }
+
+    @GetMapping("/files/{id}/preview")
+    public ApiResponse<Map<String, Object>> preview(@PathVariable Long id,
+                                                    @RequestParam(defaultValue = "1") int page,
+                                                    @RequestParam(defaultValue = "10") int size) throws Exception {
+        return ApiResponse.ok(dataService.preview(id, page, size));
+    }
+
+    @GetMapping("/files/{id}/profile")
+    public ApiResponse<Map<String, Object>> profile(@PathVariable Long id) throws Exception {
+        return ApiResponse.ok(dataService.profile(id));
+    }
+
+    @PostMapping("/files/{id}/clean")
+    public ApiResponse<Map<String, Object>> clean(@PathVariable Long id, @RequestBody CleanRequest request) throws Exception {
+        return ApiResponse.ok(dataService.clean(id, request));
+    }
+
+    @GetMapping("/files/{id}/analysis")
+    public ApiResponse<Map<String, Object>> analysis(@PathVariable Long id,
+                                                     @RequestParam(required = false) String dimension,
+                                                     @RequestParam(required = false) String measure,
+                                                     @RequestParam(defaultValue = "count") String aggregate,
+                                                     @RequestParam(defaultValue = "20") int limit) throws Exception {
+        return ApiResponse.ok(dataService.analysis(id, dimension, measure, aggregate, limit));
+    }
+
+    @GetMapping("/files/{id}/report")
+    public ApiResponse<Map<String, Object>> report(@PathVariable Long id) throws Exception {
+        return ApiResponse.ok(dataService.report(id));
+    }
+
+    @GetMapping("/files/{id}/export")
+    public ResponseEntity<byte[]> exportCsv(@PathVariable Long id) throws Exception {
+        byte[] bytes = dataService.exportCsv(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(dataService.exportCsvFileName(id), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+
+    @GetMapping("/files/export/batch")
+    public ResponseEntity<byte[]> exportBatch(@RequestParam List<Long> ids) throws Exception {
+        byte[] bytes = dataService.exportBatchZip(ids);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("application", "zip"));
+        headers.setContentDisposition(ContentDisposition.attachment().filename("data_files_export.zip", StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+
+    @GetMapping("/files/{id}/report/export")
+    public ResponseEntity<byte[]> exportReport(@PathVariable Long id) throws Exception {
+        byte[] bytes = dataService.exportReportDoc(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("application", "msword", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment().filename("analysis_report.doc", StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+}

@@ -1,0 +1,46 @@
+import axios from 'axios'
+
+const API_BASE = '/api'
+
+const http = axios.create({
+  baseURL: API_BASE,
+  timeout: 30000
+})
+
+http.interceptors.response.use((response) => {
+  const body = response.data
+  if (body && body.code && body.code !== 200) {
+    return Promise.reject(new Error(body.message || '请求失败'))
+  }
+  return body.data
+}, (error) => {
+  if (error.code === 'ECONNABORTED') {
+    return Promise.reject(new Error('请求超时，请检查后端服务是否正常运行'))
+  }
+  if (!error.response) {
+    return Promise.reject(new Error('无法连接后端服务，请确认 SpringBoot 已启动'))
+  }
+  return Promise.reject(new Error(error.response.data?.message || '服务异常，请稍后重试'))
+})
+
+export const api = {
+  login: (payload) => http.post('/auth/login', payload),
+  register: (payload) => http.post('/auth/register', payload),
+  dashboard: () => http.get('/dashboard'),
+  health: () => http.get('/system/health'),
+  recalculateStats: () => http.post('/system/recalculate'),
+  files: () => http.get('/files'),
+  deleteFile: (id) => http.delete(`/files/${id}`),
+  batchDeleteFiles: (ids) => http.delete('/files/batch', { data: ids }),
+  upload: (formData) => http.post('/files/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
+  preview: (id, page = 1, size = 10) => http.get(`/files/${id}/preview`, { params: { page, size } }),
+  profile: (id) => http.get(`/files/${id}/profile`),
+  clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
+  analysis: (id, params) => http.get(`/files/${id}/analysis`, { params }),
+  report: (id) => http.get(`/files/${id}/report`),
+  exportUrl: (id) => `${API_BASE}/files/${id}/export`,
+  batchExportUrl: (ids) => `${API_BASE}/files/export/batch?${ids.map(id => `ids=${encodeURIComponent(id)}`).join('&')}`,
+  reportExportUrl: (id) => `${API_BASE}/files/${id}/report/export`
+}
