@@ -21,6 +21,11 @@ import org.springframework.web.multipart.MultipartFile;
 import javax.annotation.PostConstruct;
 import java.io.*;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -639,7 +644,7 @@ public class DataService {
     }
 
     private List<Map<String, String>> parseCsv(Path path) throws IOException {
-        String text = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+        String text = decodeCsvText(Files.readAllBytes(path));
         if (text.startsWith("\uFEFF")) {
             text = text.substring(1);
         }
@@ -653,6 +658,17 @@ public class DataService {
                 rows.add(row);
             }
             return rows;
+        }
+    }
+
+    private String decodeCsvText(byte[] bytes) throws IOException {
+        try {
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            return decoder.decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            return new String(bytes, Charset.forName("GB18030"));
         }
     }
 
