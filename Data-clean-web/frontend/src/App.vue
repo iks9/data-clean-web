@@ -203,6 +203,14 @@
               </div>
               <template v-else>
               <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <div class="clean-template-bar">
+                <el-select v-model="selectedTemplateId" clearable placeholder="选择清洗模板" @change="applySelectedTemplate">
+                  <el-option v-for="template in cleanTemplates" :key="template.id" :label="template.templateName" :value="template.id" />
+                </el-select>
+                <el-input v-model="templateForm.templateName" maxlength="40" placeholder="模板名称" />
+                <el-button plain @click="saveCurrentTemplate">保存模板</el-button>
+                <el-button plain type="danger" :disabled="!selectedTemplateId" @click="deleteSelectedTemplate">删除模板</el-button>
+              </div>
               <div class="rule-group">
                 <h4>清洗范围</h4>
                 <el-select v-model="cleanRules.targetFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="作用字段：不选则清洗全部字段">
@@ -638,6 +646,8 @@ const uploadMeta = reactive({
 })
 const cleaning = ref(false)
 const cleanResult = ref({})
+const cleanTemplates = ref([])
+const selectedTemplateId = ref(null)
 const report = ref({})
 const reportReady = ref(false)
 const profile = ref({ fields: [] })
@@ -676,6 +686,10 @@ const cleanRules = reactive({
   textCase: 'none',
   defaultFieldType: 'auto',
   targetFields: []
+})
+const templateForm = reactive({
+  templateName: '',
+  description: ''
 })
 const analysisForm = reactive({
   dimension: '',
@@ -898,6 +912,7 @@ function switchPage(key) {
   nextTick(async () => {
     if (key === 'dashboard') renderDashboardCharts()
     if (key === 'preview' || key === 'clean') await handleFileSelect()
+    if (key === 'clean') await loadCleanTemplates()
     if (key === 'analysis') {
       await handleFileSelect()
       await loadAnalysis()
@@ -992,6 +1007,69 @@ async function runClean() {
   } finally {
     cleaning.value = false
   }
+}
+
+async function loadCleanTemplates() {
+  try {
+    cleanTemplates.value = await api.cleanTemplates()
+  } catch (e) {
+    ElMessage.error(e.message || '清洗模板加载失败')
+  }
+}
+
+function applySelectedTemplate() {
+  const template = cleanTemplates.value.find(item => item.id === selectedTemplateId.value)
+  if (!template?.rules) return
+  applyCleanRules(template.rules)
+  templateForm.templateName = template.templateName || ''
+  templateForm.description = template.description || ''
+  ElMessage.success('清洗模板已应用')
+}
+
+function applyCleanRules(rules) {
+  Object.keys(cleanRules).forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(rules, key)) {
+      cleanRules[key] = Array.isArray(rules[key]) ? [...rules[key]] : rules[key]
+    }
+  })
+}
+
+async function saveCurrentTemplate() {
+  if (!templateForm.templateName.trim()) {
+    ElMessage.warning('请填写模板名称')
+    return
+  }
+  const payload = {
+    templateName: templateForm.templateName.trim(),
+    description: templateForm.description.trim(),
+    rules: cloneCleanRules()
+  }
+  try {
+    const saved = await api.saveCleanTemplate(payload)
+    ElMessage.success('清洗模板已保存')
+    await loadCleanTemplates()
+    selectedTemplateId.value = saved.id
+  } catch (e) {
+    ElMessage.error(e.message || '清洗模板保存失败')
+  }
+}
+
+async function deleteSelectedTemplate() {
+  if (!selectedTemplateId.value) return
+  try {
+    await api.deleteCleanTemplate(selectedTemplateId.value)
+    ElMessage.success('清洗模板已删除')
+    selectedTemplateId.value = null
+    templateForm.templateName = ''
+    templateForm.description = ''
+    await loadCleanTemplates()
+  } catch (e) {
+    ElMessage.error(e.message || '清洗模板删除失败')
+  }
+}
+
+function cloneCleanRules() {
+  return JSON.parse(JSON.stringify(cleanRules))
 }
 
 async function loadAnalysis() {

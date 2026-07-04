@@ -2,6 +2,7 @@ package com.dataclean.controller;
 
 import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.CleanRequest;
+import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.service.DataService;
@@ -43,6 +44,22 @@ public class DataController {
     @GetMapping("/audit/logs")
     public ApiResponse<List<OperationLog>> operationLogs() {
         return ApiResponse.ok(dataService.listOperationLogs());
+    }
+
+    @GetMapping("/clean/templates")
+    public ApiResponse<List<Map<String, Object>>> cleanTemplates() throws Exception {
+        return ApiResponse.ok(dataService.listCleanTemplates());
+    }
+
+    @PostMapping("/clean/templates")
+    public ApiResponse<Map<String, Object>> saveCleanTemplate(@RequestBody CleanTemplateRequest request) throws Exception {
+        return ApiResponse.ok(dataService.saveCleanTemplate(request));
+    }
+
+    @DeleteMapping("/clean/templates/{id}")
+    public ApiResponse<String> deleteCleanTemplate(@PathVariable Long id) {
+        dataService.deleteCleanTemplate(id);
+        return ApiResponse.ok("清洗模板已删除");
     }
 
     @PostMapping("/system/recalculate")

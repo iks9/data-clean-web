@@ -1,12 +1,15 @@
 package com.dataclean.service;
 
 import com.dataclean.dto.CleanRequest;
+import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.config.RequestUserContext;
+import com.dataclean.entity.CleanRuleTemplate;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.DataRow;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.entity.UserAccount;
+import com.dataclean.repository.CleanRuleTemplateRepository;
 import com.dataclean.repository.DataFileRepository;
 import com.dataclean.repository.DataRowRepository;
 import com.dataclean.repository.OperationLogRepository;
@@ -61,6 +64,7 @@ public class DataService {
     private final DataRowRepository rowRepository;
     private final UserAccountRepository userRepository;
     private final OperationLogRepository operationLogRepository;
+    private final CleanRuleTemplateRepository templateRepository;
     private final AuthTokenService tokenService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -78,11 +82,12 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, AuthTokenService tokenService) {
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
         this.rowRepository = rowRepository;
         this.userRepository = userRepository;
         this.operationLogRepository = operationLogRepository;
+        this.templateRepository = templateRepository;
         this.tokenService = tokenService;
     }
 
@@ -358,6 +363,79 @@ public class DataService {
 
     public List<OperationLog> listOperationLogs() {
         return operationLogRepository.findTop100ByOrderByCreatedAtDesc();
+    }
+
+    public List<Map<String, Object>> listCleanTemplates() throws Exception {
+        List<CleanRuleTemplate> templates = templateRepository.findByOwnerUsernameOrderByUpdatedAtDesc(currentUsername());
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (CleanRuleTemplate template : templates) {
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("id", template.getId());
+            item.put("templateName", template.getTemplateName());
+            item.put("description", template.getDescription());
+            item.put("rules", mapper.readValue(template.getRulesJson(), CleanRequest.class));
+            item.put("createdAt", template.getCreatedAt());
+            item.put("updatedAt", template.getUpdatedAt());
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> saveCleanTemplate(CleanTemplateRequest request) throws Exception {
+        if (request == null || request.getRules() == null) {
+            throw new IllegalArgumentException("清洗模板规则不能为空");
+        }
+        String name = normalizeTemplateName(request.getTemplateName());
+        String description = normalizeDescription(request.getDescription());
+        String owner = currentUsername();
+        CleanRuleTemplate template = templateRepository.findFirstByOwnerUsernameAndTemplateName(owner, name)
+                .orElseGet(CleanRuleTemplate::new);
+        if (template.getId() == null) {
+            template.setOwnerUsername(owner);
+            template.setCreatedAt(LocalDateTime.now());
+        }
+        template.setTemplateName(name);
+        template.setDescription(description);
+        template.setRulesJson(mapper.writeValueAsString(request.getRules()));
+        template.setUpdatedAt(LocalDateTime.now());
+        CleanRuleTemplate saved = templateRepository.save(template);
+        recordAudit("SAVE_CLEAN_TEMPLATE", "CLEAN_TEMPLATE", saved.getId(), "保存清洗模板：" + saved.getTemplateName());
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("id", saved.getId());
+        result.put("templateName", saved.getTemplateName());
+        result.put("description", saved.getDescription());
+        result.put("rules", request.getRules());
+        result.put("createdAt", saved.getCreatedAt());
+        result.put("updatedAt", saved.getUpdatedAt());
+        return result;
+    }
+
+    @Transactional
+    public void deleteCleanTemplate(Long id) {
+        CleanRuleTemplate template = templateRepository.findByIdAndOwnerUsername(id, currentUsername())
+                .orElseThrow(() -> new IllegalArgumentException("清洗模板不存在或无权访问"));
+        templateRepository.delete(template);
+        recordAudit("DELETE_CLEAN_TEMPLATE", "CLEAN_TEMPLATE", id, "删除清洗模板：" + template.getTemplateName());
+    }
+
+    private String normalizeTemplateName(String name) {
+        String value = name == null ? "" : name.trim();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("清洗模板名称不能为空");
+        }
+        if (value.length() > 40) {
+            throw new IllegalArgumentException("清洗模板名称不能超过 40 个字符");
+        }
+        return value;
+    }
+
+    private String normalizeDescription(String description) {
+        String value = description == null ? "" : description.trim();
+        if (value.length() > 120) {
+            throw new IllegalArgumentException("清洗模板说明不能超过 120 个字符");
+        }
+        return value;
     }
 
     @Transactional

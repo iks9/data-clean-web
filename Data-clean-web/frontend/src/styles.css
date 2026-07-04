@@ -396,6 +396,14 @@ body {
   padding-bottom: 12px;
 }
 
+.clean-template-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(160px, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0 16px;
+}
+
 .upload-box {
   margin-bottom: 16px;
 }
@@ -1062,6 +1070,7 @@ body {
   .analysis-layout,
   .analysis-option-grid,
   .upload-meta-grid,
+  .clean-template-bar,
   .two-column,
   .clean-layout,
   .system-two-column,
