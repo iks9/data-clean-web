@@ -63,8 +63,11 @@ public class DataController {
     }
 
     @PostMapping("/files/upload")
-    public ApiResponse<DataFile> upload(@RequestParam("file") MultipartFile file) throws Exception {
-        return ApiResponse.ok(dataService.upload(file));
+    public ApiResponse<DataFile> upload(@RequestParam("file") MultipartFile file,
+                                        @RequestParam(required = false) String businessCategory,
+                                        @RequestParam(required = false) String businessSource,
+                                        @RequestParam(required = false) String tags) throws Exception {
+        return ApiResponse.ok(dataService.upload(file, businessCategory, businessSource, tags));
     }
 
     @GetMapping("/files/{id}/preview")

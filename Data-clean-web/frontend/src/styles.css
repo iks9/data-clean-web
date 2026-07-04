@@ -352,6 +352,31 @@ body {
   border: 1px solid #b9ebcc;
 }
 
+.file-meta-cell {
+  display: grid;
+  gap: 3px;
+  line-height: 1.35;
+}
+
+.file-meta-cell b {
+  color: #1f2937;
+  font-size: 13px;
+}
+
+.file-meta-cell span {
+  color: #667085;
+  font-size: 12px;
+}
+
+.file-meta-cell em {
+  color: #1763d1;
+  font-size: 12px;
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .two-column {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(360px, .85fr);
@@ -378,6 +403,13 @@ body {
 .upload-icon {
   font-size: 52px;
   color: #1677ff;
+}
+
+.upload-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
 .form-row {
@@ -1029,6 +1061,7 @@ body {
 
   .analysis-layout,
   .analysis-option-grid,
+  .upload-meta-grid,
   .two-column,
   .clean-layout,
   .system-two-column,

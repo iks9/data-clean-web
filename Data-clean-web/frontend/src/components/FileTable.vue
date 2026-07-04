@@ -10,6 +10,15 @@
     <el-table-column prop="rowCount" label="行数" width="120" />
     <el-table-column prop="fieldCount" label="字段" width="90" />
     <el-table-column prop="missingCells" label="缺失" width="90" />
+    <el-table-column label="业务信息" min-width="220">
+      <template #default="{ row }">
+        <div class="file-meta-cell">
+          <b>{{ row.businessCategory || '未分类' }}</b>
+          <span>{{ row.businessSource || '未标来源' }}</span>
+          <em v-if="row.tags">{{ row.tags }}</em>
+        </div>
+      </template>
+    </el-table-column>
     <el-table-column prop="status" label="状态" width="120">
       <template #default="{ row }"><span class="status-dot"></span>{{ row.status }}</template>
     </el-table-column>

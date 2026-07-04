@@ -274,12 +274,33 @@ public class DataService {
 
     public List<DataFile> listFiles(String keyword) {
         String value = keyword == null ? "" : keyword.trim();
-        List<DataFile> files = value.isEmpty()
-                ? fileRepository.findByOwnerUsername(currentUsername())
-                : fileRepository.findByOwnerUsernameAndFileNameContainingIgnoreCase(currentUsername(), value);
-        return files.stream()
+        return fileRepository.findByOwnerUsername(currentUsername()).stream()
+                .filter(file -> value.isEmpty() || fileMatchesKeyword(file, value))
                 .sorted(Comparator.comparing(DataFile::getUploadTime).reversed())
                 .collect(Collectors.toList());
+    }
+
+    private boolean fileMatchesKeyword(DataFile file, String keyword) {
+        return containsIgnoreCase(file.getFileName(), keyword)
+                || containsIgnoreCase(file.getFileType(), keyword)
+                || containsIgnoreCase(file.getBusinessCategory(), keyword)
+                || containsIgnoreCase(file.getBusinessSource(), keyword)
+                || containsIgnoreCase(file.getTags(), keyword);
+    }
+
+    private boolean containsIgnoreCase(String text, String keyword) {
+        if (text == null || keyword == null) {
+            return false;
+        }
+        return text.toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT));
+    }
+
+    private String normalizeMeta(String value) {
+        String text = value == null ? "" : value.trim();
+        if (text.length() > 80) {
+            throw new IllegalArgumentException("业务分类、来源和标签长度不能超过 80 个字符");
+        }
+        return text.isEmpty() ? null : text;
     }
 
     public Map<String, Object> health() {
@@ -384,7 +405,7 @@ public class DataService {
     }
 
     @Transactional
-    public DataFile upload(MultipartFile file) throws Exception {
+    public DataFile upload(MultipartFile file, String businessCategory, String businessSource, String tags) throws Exception {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("上传文件不能为空");
         }
@@ -426,6 +447,9 @@ public class DataService {
         df.setFileSize(file.getSize());
         df.setFileHash(fileHash);
         df.setOwnerUsername(ownerUsername);
+        df.setBusinessCategory(normalizeMeta(businessCategory));
+        df.setBusinessSource(normalizeMeta(businessSource));
+        df.setTags(normalizeMeta(tags));
         df.setStoragePath(target.toString());
         saveRowsAndStats(df, rows, "处理完成");
         recordAudit("UPLOAD_FILE", "FILE", df.getId(), "上传文件：" + df.getFileName());

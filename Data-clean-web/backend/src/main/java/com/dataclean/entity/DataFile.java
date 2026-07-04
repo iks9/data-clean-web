@@ -18,6 +18,9 @@ public class DataFile {
     private String storagePath;
     private String fileHash;
     private String ownerUsername;
+    private String businessCategory;
+    private String businessSource;
+    private String tags;
     private LocalDateTime uploadTime;
     private Integer missingCells;
     private Integer duplicateRows;
@@ -43,6 +46,12 @@ public class DataFile {
     public void setFileHash(String fileHash) { this.fileHash = fileHash; }
     public String getOwnerUsername() { return ownerUsername; }
     public void setOwnerUsername(String ownerUsername) { this.ownerUsername = ownerUsername; }
+    public String getBusinessCategory() { return businessCategory; }
+    public void setBusinessCategory(String businessCategory) { this.businessCategory = businessCategory; }
+    public String getBusinessSource() { return businessSource; }
+    public void setBusinessSource(String businessSource) { this.businessSource = businessSource; }
+    public String getTags() { return tags; }
+    public void setTags(String tags) { this.tags = tags; }
     public LocalDateTime getUploadTime() { return uploadTime; }
     public void setUploadTime(LocalDateTime uploadTime) { this.uploadTime = uploadTime; }
     public Integer getMissingCells() { return missingCells; }

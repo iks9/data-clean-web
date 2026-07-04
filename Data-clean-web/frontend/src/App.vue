@@ -114,6 +114,11 @@
                   <div class="el-upload__tip">支持 .xlsx、.xls、.csv，建议单文件不超过 50MB。</div>
                 </template>
               </el-upload>
+              <div class="upload-meta-grid">
+                <el-input v-model="uploadMeta.businessCategory" clearable maxlength="80" placeholder="业务分类，如：销售、财务、库存" />
+                <el-input v-model="uploadMeta.businessSource" clearable maxlength="80" placeholder="业务来源，如：ERP、问卷、手工导入" />
+                <el-input v-model="uploadMeta.tags" clearable maxlength="80" placeholder="标签，多个标签可用逗号分隔" />
+              </div>
               <div class="form-row">
                 <el-button type="primary" :loading="uploading" @click="submitUpload">开始上传并解析</el-button>
                 <el-button @click="refreshAll">刷新文件列表</el-button>
@@ -626,6 +631,11 @@ const previewPage = ref(1)
 const pageSize = ref(10)
 const selectedUpload = ref(null)
 const uploading = ref(false)
+const uploadMeta = reactive({
+  businessCategory: '',
+  businessSource: '',
+  tags: ''
+})
 const cleaning = ref(false)
 const cleanResult = ref({})
 const report = ref({})
@@ -915,6 +925,7 @@ async function submitUpload() {
   try {
     const form = new FormData()
     form.append('file', selectedUpload.value)
+    appendUploadMeta(form)
     const file = await api.upload(form)
     ElMessage.success('上传解析成功')
     selectedFileId.value = file.id
@@ -926,6 +937,13 @@ async function submitUpload() {
   } finally {
     uploading.value = false
   }
+}
+
+function appendUploadMeta(form) {
+  Object.entries(uploadMeta).forEach(([key, value]) => {
+    const text = String(value || '').trim()
+    if (text) form.append(key, text)
+  })
 }
 
 async function loadPreview() {
