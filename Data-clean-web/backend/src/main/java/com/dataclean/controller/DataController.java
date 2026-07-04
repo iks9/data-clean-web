@@ -3,6 +3,7 @@ package com.dataclean.controller;
 import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.entity.DataFile;
+import com.dataclean.entity.OperationLog;
 import com.dataclean.service.DataService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,11 @@ public class DataController {
     @GetMapping("/system/health")
     public ApiResponse<Map<String, Object>> health() {
         return ApiResponse.ok(dataService.health());
+    }
+
+    @GetMapping("/audit/logs")
+    public ApiResponse<List<OperationLog>> operationLogs() {
+        return ApiResponse.ok(dataService.listOperationLogs());
     }
 
     @PostMapping("/system/recalculate")

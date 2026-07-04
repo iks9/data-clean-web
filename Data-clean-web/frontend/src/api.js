@@ -7,6 +7,18 @@ const http = axios.create({
   timeout: 30000
 })
 
+http.interceptors.request.use((config) => {
+  const username = localStorage.getItem('lastUsername')
+  if (username) {
+    config.headers['X-User'] = username
+  }
+  const token = localStorage.getItem('authToken')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
 http.interceptors.response.use((response) => {
   const body = response.data
   if (body && body.code && body.code !== 200) {

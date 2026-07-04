@@ -2,11 +2,14 @@ package com.dataclean.service;
 
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.LoginRequest;
+import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.DataRow;
+import com.dataclean.entity.OperationLog;
 import com.dataclean.entity.UserAccount;
 import com.dataclean.repository.DataFileRepository;
 import com.dataclean.repository.DataRowRepository;
+import com.dataclean.repository.OperationLogRepository;
 import com.dataclean.repository.UserAccountRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +17,8 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.poi.ss.usermodel.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -51,9 +56,11 @@ import javax.crypto.spec.PBEKeySpec;
 
 @Service
 public class DataService {
+    private static final Logger log = LoggerFactory.getLogger(DataService.class);
     private final DataFileRepository fileRepository;
     private final DataRowRepository rowRepository;
     private final UserAccountRepository userRepository;
+    private final OperationLogRepository operationLogRepository;
     private final ObjectMapper mapper = new ObjectMapper();
     private final SecureRandom secureRandom = new SecureRandom();
     private final LocalDateTime startedAt = LocalDateTime.now();
@@ -70,10 +77,11 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository) {
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository) {
         this.fileRepository = fileRepository;
         this.rowRepository = rowRepository;
         this.userRepository = userRepository;
+        this.operationLogRepository = operationLogRepository;
     }
 
     @PostConstruct
@@ -99,6 +107,7 @@ public class DataService {
         }
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
+        recordAudit(user.getUsername(), "LOGIN", "USER", user.getId(), "登录成功", true);
         return authPayload(user);
     }
 
@@ -120,6 +129,7 @@ public class DataService {
         user.setCreatedAt(LocalDateTime.now());
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
+        recordAudit(user.getUsername(), "REGISTER", "USER", user.getId(), "注册账号", true);
         return authPayload(user);
     }
 
@@ -130,6 +140,26 @@ public class DataService {
         data.put("nickname", user.getNickname());
         data.put("role", user.getRole());
         return data;
+    }
+
+    private void recordAudit(String action, String targetType, Long targetId, String detail) {
+        recordAudit(RequestUserContext.getUsername(), action, targetType, targetId, detail, true);
+    }
+
+    private void recordAudit(String username, String action, String targetType, Long targetId, String detail, boolean success) {
+        try {
+            OperationLog logItem = new OperationLog();
+            logItem.setUsername(username == null || username.trim().isEmpty() ? "anonymous" : username.trim());
+            logItem.setAction(action);
+            logItem.setTargetType(targetType);
+            logItem.setTargetId(targetId);
+            logItem.setDetail(detail);
+            logItem.setSuccess(success);
+            logItem.setCreatedAt(LocalDateTime.now());
+            operationLogRepository.save(logItem);
+        } catch (Exception e) {
+            log.warn("操作日志记录失败", e);
+        }
     }
 
     private String normalizeUsername(String username) {
@@ -270,6 +300,10 @@ public class DataService {
         return data;
     }
 
+    public List<OperationLog> listOperationLogs() {
+        return operationLogRepository.findTop100ByOrderByCreatedAtDesc();
+    }
+
     @Transactional
     public Map<String, Object> recalculateStats() throws Exception {
         List<DataFile> files = fileRepository.findAll();
@@ -290,6 +324,7 @@ public class DataService {
         result.put("updatedFiles", updated);
         result.put("checkedRows", totalRows);
         result.put("checkedAt", LocalDateTime.now().toString());
+        recordAudit("RECALCULATE_STATS", "SYSTEM", null, "重算文件统计，更新文件数：" + updated);
         return result;
     }
 
@@ -301,6 +336,7 @@ public class DataService {
         if (file.getStoragePath() != null && !file.getStoragePath().startsWith("demo/")) {
             Files.deleteIfExists(Paths.get(file.getStoragePath()));
         }
+        recordAudit("DELETE_FILE", "FILE", fileId, "删除文件：" + file.getFileName());
     }
 
     @Transactional
@@ -355,6 +391,7 @@ public class DataService {
         df.setFileHash(fileHash);
         df.setStoragePath(target.toString());
         saveRowsAndStats(df, rows, "处理完成");
+        recordAudit("UPLOAD_FILE", "FILE", df.getId(), "上传文件：" + df.getFileName());
         return df;
     }
 
@@ -372,6 +409,7 @@ public class DataService {
         data.put("total", rowPage.getTotalElements());
         data.put("page", page);
         data.put("size", size);
+        recordAudit("PREVIEW_FILE", "FILE", fileId, "预览文件：" + file.getFileName());
         return data;
     }
 
@@ -467,6 +505,7 @@ public class DataService {
         result.put("normalizedNumbers", normalizedNumbers);
         result.put("cleanRows", cleaned.size());
         result.put("rules", request);
+        recordAudit("CLEAN_FILE", "FILE", fileId, "清洗文件：" + file.getFileName());
         return result;
     }
 
@@ -535,6 +574,7 @@ public class DataService {
         if (("sum".equals(agg) || "avg".equals(agg)) && numericTotal == 0) {
             result.put("warning", "当前指标字段不是数值型字段，不能进行求和或平均值统计。");
         }
+        recordAudit("ANALYZE_FILE", "FILE", fileId, "分析文件维度：" + dimension + "，聚合：" + agg);
         return result;
     }
 
@@ -549,6 +589,7 @@ public class DataService {
         report.put("preview", preview.get("rows"));
         report.put("fields", profile.get("fields"));
         report.put("suggestion", "该报告基于当前文件元数据和字段质量生成。若需要业务趋势、分类汇总或图表结论，请在统计分析模块选择维度和指标后生成图表。");
+        recordAudit("GENERATE_REPORT", "FILE", fileId, "生成分析报告：" + file.getFileName());
         return report;
     }
 
@@ -614,6 +655,7 @@ public class DataService {
             }
             appendCsvLine(sb, values);
         }
+        recordAudit("EXPORT_CSV", "FILE", fileId, "导出 CSV 明细");
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -635,6 +677,7 @@ public class DataService {
                 zip.closeEntry();
             }
         }
+        recordAudit("EXPORT_BATCH_ZIP", "FILE", null, "批量导出文件数：" + ids.size());
         return out.toByteArray();
     }
 
@@ -662,6 +705,7 @@ public class DataService {
             }
         }
         html.append("</table></body></html>");
+        recordAudit("EXPORT_REPORT", "FILE", fileId, "导出 Word 分析报告");
         return html.toString().getBytes(StandardCharsets.UTF_8);
     }
 
