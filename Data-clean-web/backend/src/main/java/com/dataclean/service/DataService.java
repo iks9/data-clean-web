@@ -1,10 +1,13 @@
 package com.dataclean.service;
 
 import com.dataclean.dto.CleanRequest;
+import com.dataclean.dto.LoginRequest;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.DataRow;
+import com.dataclean.entity.UserAccount;
 import com.dataclean.repository.DataFileRepository;
 import com.dataclean.repository.DataRowRepository;
+import com.dataclean.repository.UserAccountRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.csv.CSVFormat;
@@ -33,6 +36,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.spec.KeySpec;
 import java.text.DecimalFormat;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -41,12 +46,16 @@ import java.util.*;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 @Service
 public class DataService {
     private final DataFileRepository fileRepository;
     private final DataRowRepository rowRepository;
+    private final UserAccountRepository userRepository;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final SecureRandom secureRandom = new SecureRandom();
     private final LocalDateTime startedAt = LocalDateTime.now();
 
     @Value("${app.upload-dir:uploads}")
@@ -61,9 +70,10 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository) {
+    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository) {
         this.fileRepository = fileRepository;
         this.rowRepository = rowRepository;
+        this.userRepository = userRepository;
     }
 
     @PostConstruct
@@ -79,12 +89,100 @@ public class DataService {
         createDemoFile("order_data.csv", "CSV", demoOrderRows());
     }
 
-    public Map<String, Object> login(String username) {
+    @Transactional
+    public Map<String, Object> login(String username, String password) throws Exception {
+        String normalizedUsername = normalizeUsername(username);
+        UserAccount user = userRepository.findByUsername(normalizedUsername)
+                .orElseThrow(() -> new IllegalArgumentException("账号或密码错误"));
+        if (!passwordMatches(password, user)) {
+            throw new IllegalArgumentException("账号或密码错误");
+        }
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
+        return authPayload(user);
+    }
+
+    @Transactional
+    public Map<String, Object> register(LoginRequest request) throws Exception {
+        String username = normalizeUsername(request == null ? null : request.getUsername());
+        String password = request == null ? null : request.getPassword();
+        validatePassword(password);
+        if (userRepository.existsByUsername(username)) {
+            throw new IllegalArgumentException("账号已存在，请直接登录");
+        }
+        String salt = newSalt();
+        UserAccount user = new UserAccount();
+        user.setUsername(username);
+        user.setPasswordSalt(salt);
+        user.setPasswordHash(hashPassword(password, salt));
+        user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), username));
+        user.setRole("USER");
+        user.setCreatedAt(LocalDateTime.now());
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
+        return authPayload(user);
+    }
+
+    private Map<String, Object> authPayload(UserAccount user) {
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("token", "demo-token-" + System.currentTimeMillis());
-        data.put("username", username == null || username.trim().isEmpty() ? "admin" : username);
-        data.put("role", "管理员");
+        data.put("username", user.getUsername());
+        data.put("nickname", user.getNickname());
+        data.put("role", user.getRole());
         return data;
+    }
+
+    private String normalizeUsername(String username) {
+        String value = username == null ? "" : username.trim();
+        if (value.length() < 3 || value.length() > 32) {
+            throw new IllegalArgumentException("账号长度需为 3 到 32 位");
+        }
+        if (!value.matches("^[A-Za-z0-9_\\-]+$")) {
+            throw new IllegalArgumentException("账号仅支持字母、数字、下划线和短横线");
+        }
+        return value;
+    }
+
+    private String normalizeNickname(String nickname, String username) {
+        String value = nickname == null ? "" : nickname.trim();
+        if (value.isEmpty()) {
+            return username;
+        }
+        if (value.length() > 32) {
+            throw new IllegalArgumentException("显示名称不能超过 32 位");
+        }
+        return value;
+    }
+
+    private void validatePassword(String password) {
+        if (password == null || password.length() < 6) {
+            throw new IllegalArgumentException("密码至少 6 位");
+        }
+        if (password.length() > 64) {
+            throw new IllegalArgumentException("密码不能超过 64 位");
+        }
+    }
+
+    private String newSalt() {
+        byte[] salt = new byte[16];
+        secureRandom.nextBytes(salt);
+        return Base64.getEncoder().encodeToString(salt);
+    }
+
+    private String hashPassword(String password, String saltText) throws Exception {
+        byte[] salt = Base64.getDecoder().decode(saltText);
+        KeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 120000, 256);
+        byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        return Base64.getEncoder().encodeToString(hash);
+    }
+
+    private boolean passwordMatches(String password, UserAccount user) throws Exception {
+        if (password == null || user.getPasswordHash() == null || user.getPasswordSalt() == null) {
+            return false;
+        }
+        byte[] expected = Base64.getDecoder().decode(user.getPasswordHash());
+        byte[] actual = Base64.getDecoder().decode(hashPassword(password, user.getPasswordSalt()));
+        return MessageDigest.isEqual(expected, actual);
     }
 
     public Map<String, Object> dashboard() {

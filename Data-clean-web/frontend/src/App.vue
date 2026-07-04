@@ -821,7 +821,7 @@ async function submitRegister() {
   }
   authLoading.value = true
   try {
-    const user = await api.register({ username: authForm.username, password: authForm.password })
+    const user = await api.register({ username: authForm.username, password: authForm.password, nickname: authForm.nickname })
     await completeAuth(user, authForm.nickname)
     ElMessage.success('注册成功')
   } catch (e) {
@@ -835,9 +835,9 @@ async function completeAuth(user, nickname) {
   const username = user.username || authForm.username
   localStorage.setItem('authToken', user.token || `token-${Date.now()}`)
   localStorage.setItem('lastUsername', username)
-  localStorage.setItem('accountNickname', nickname || username)
+  localStorage.setItem('accountNickname', nickname || user.nickname || username)
   accountForm.username = username
-  accountForm.nickname = nickname || username
+  accountForm.nickname = nickname || user.nickname || username
   isLoggedIn.value = true
   await refreshAll()
   await loadHealth()

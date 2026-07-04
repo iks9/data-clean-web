@@ -17,12 +17,12 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ApiResponse<Map<String, Object>> login(@RequestBody LoginRequest request) {
-        return ApiResponse.ok(dataService.login(request.getUsername()));
+    public ApiResponse<Map<String, Object>> login(@RequestBody LoginRequest request) throws Exception {
+        return ApiResponse.ok(dataService.login(request.getUsername(), request.getPassword()));
     }
 
     @PostMapping("/register")
-    public ApiResponse<Map<String, Object>> register(@RequestBody LoginRequest request) {
-        return ApiResponse.ok(dataService.login(request.getUsername()));
+    public ApiResponse<Map<String, Object>> register(@RequestBody LoginRequest request) throws Exception {
+        return ApiResponse.ok(dataService.register(request));
     }
 }
