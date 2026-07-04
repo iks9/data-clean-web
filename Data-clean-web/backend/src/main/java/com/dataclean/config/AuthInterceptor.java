@@ -46,6 +46,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             writeUnauthorized(response, "登录已失效，请重新登录");
             return false;
         }
+        RequestUserContext.setUsername(user.get().getUsername());
         request.setAttribute("currentUser", user.get());
         return true;
     }

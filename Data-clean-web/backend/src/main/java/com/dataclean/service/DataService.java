@@ -173,6 +173,25 @@ public class DataService {
         }
     }
 
+    private String currentUsername() {
+        return RequestUserContext.getUsername();
+    }
+
+    private DataFile ownedFile(Long fileId) {
+        DataFile file = fileRepository.findById(fileId)
+                .orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        String owner = file.getOwnerUsername();
+        String current = currentUsername();
+        if (owner == null || owner.trim().isEmpty()) {
+            file.setOwnerUsername(current);
+            return fileRepository.save(file);
+        }
+        if (!owner.equals(current)) {
+            throw new IllegalArgumentException("无权访问该文件");
+        }
+        return file;
+    }
+
     private String normalizeUsername(String username) {
         String value = username == null ? "" : username.trim();
         if (value.length() < 3 || value.length() > 32) {
@@ -227,7 +246,8 @@ public class DataService {
     }
 
     public Map<String, Object> dashboard() {
-        List<DataFile> files = fileRepository.findAll();
+        String username = currentUsername();
+        List<DataFile> files = fileRepository.findByOwnerUsername(username);
         long rows = files.stream().mapToLong(f -> safeLong(f.getRowCount())).sum();
         int abnormal = files.stream().mapToInt(f -> safeInt(f.getMissingCells())).sum();
         int fields = files.stream().mapToInt(f -> safeInt(f.getFieldCount())).sum();
@@ -240,7 +260,7 @@ public class DataService {
         data.put("todayUpload", todayUpload);
         data.put("rowTotal", rows);
         data.put("abnormalTotal", abnormal);
-        data.put("recentFiles", fileRepository.findTop6ByOrderByUploadTimeDesc());
+        data.put("recentFiles", fileRepository.findTop6ByOwnerUsernameOrderByUploadTimeDesc(username));
         data.put("fileTypeChart", countFileType(files));
         data.put("qualityChart", files.isEmpty() ? Collections.emptyList() : Arrays.asList(
                 item("完整数据", round(completeRate)),
@@ -253,7 +273,7 @@ public class DataService {
     }
 
     public List<DataFile> listFiles() {
-        return fileRepository.findAll().stream()
+        return fileRepository.findByOwnerUsername(currentUsername()).stream()
                 .sorted(Comparator.comparing(DataFile::getUploadTime).reversed())
                 .collect(Collectors.toList());
     }
@@ -317,7 +337,7 @@ public class DataService {
 
     @Transactional
     public Map<String, Object> recalculateStats() throws Exception {
-        List<DataFile> files = fileRepository.findAll();
+        List<DataFile> files = fileRepository.findByOwnerUsername(currentUsername());
         long totalRows = 0;
         int updated = 0;
         for (DataFile file : files) {
@@ -341,7 +361,7 @@ public class DataService {
 
     @Transactional
     public void deleteFile(Long fileId) throws IOException {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         rowRepository.deleteByFileId(fileId);
         fileRepository.deleteById(fileId);
         if (file.getStoragePath() != null && !file.getStoragePath().startsWith("demo/")) {
@@ -382,7 +402,8 @@ public class DataService {
             Files.deleteIfExists(target);
             throw e;
         }
-        Optional<DataFile> duplicate = fileRepository.findFirstByFileHashAndFileSize(fileHash, file.getSize());
+        String ownerUsername = currentUsername();
+        Optional<DataFile> duplicate = fileRepository.findFirstByOwnerUsernameAndFileHashAndFileSize(ownerUsername, fileHash, file.getSize());
         if (duplicate.isPresent()) {
             Files.deleteIfExists(target);
             throw new IllegalArgumentException("检测到重复文件，已存在：" + duplicate.get().getFileName());
@@ -400,6 +421,7 @@ public class DataService {
         df.setFileType("csv".equalsIgnoreCase(ext) ? "CSV" : "Excel");
         df.setFileSize(file.getSize());
         df.setFileHash(fileHash);
+        df.setOwnerUsername(ownerUsername);
         df.setStoragePath(target.toString());
         saveRowsAndStats(df, rows, "处理完成");
         recordAudit("UPLOAD_FILE", "FILE", df.getId(), "上传文件：" + df.getFileName());
@@ -407,7 +429,7 @@ public class DataService {
     }
 
     public Map<String, Object> preview(Long fileId, int page, int size) throws Exception {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(Math.max(page - 1, 0), size));
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
         for (DataRow row : rowPage.getContent()) {
@@ -426,7 +448,7 @@ public class DataService {
 
     @Transactional
     public Map<String, Object> clean(Long fileId, CleanRequest request) throws Exception {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         List<DataRow> dbRows = rowRepository.findByFileIdOrderByRowIndexAsc(fileId);
         Set<String> seen = new HashSet<String>();
         List<Map<String, String>> cleaned = new ArrayList<Map<String, String>>();
@@ -521,6 +543,7 @@ public class DataService {
     }
 
     public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {
+        ownedFile(fileId);
         List<Map<String, String>> rows = rowsOf(fileId);
         if (rows.isEmpty()) {
             return chartData(Collections.<String>emptyList(), Collections.<Number>emptyList());
@@ -590,7 +613,7 @@ public class DataService {
     }
 
     public Map<String, Object> report(Long fileId) throws Exception {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         Map<String, Object> preview = preview(fileId, 1, 5);
         Map<String, Object> profile = profile(fileId);
         Map<String, Object> report = new LinkedHashMap<String, Object>();
@@ -605,7 +628,7 @@ public class DataService {
     }
 
     public Map<String, Object> profile(Long fileId) throws Exception {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         List<Map<String, String>> rows = rowsOf(fileId);
         List<String> headers = headersFor(fileId, rows);
         List<Map<String, Object>> fields = new ArrayList<Map<String, Object>>();
@@ -654,6 +677,7 @@ public class DataService {
     }
 
     public byte[] exportCsv(Long fileId) throws Exception {
+        ownedFile(fileId);
         List<Map<String, String>> rows = rowsOf(fileId);
         List<String> headers = headersFor(fileId, rows);
         StringBuilder sb = new StringBuilder();
@@ -671,7 +695,7 @@ public class DataService {
     }
 
     public String exportCsvFileName(Long fileId) {
-        DataFile file = fileRepository.findById(fileId).orElseThrow(() -> new IllegalArgumentException("文件不存在"));
+        DataFile file = ownedFile(fileId);
         return safeZipName(file.getFileName()) + ".csv";
     }
 
@@ -681,7 +705,7 @@ public class DataService {
         Map<String, Integer> usedNames = new HashMap<String, Integer>();
         try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
             for (Long id : ids) {
-                DataFile file = fileRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("文件不存在：" + id));
+                DataFile file = ownedFile(id);
                 String fileName = uniqueCsvName(safeZipName(file.getFileName()), usedNames);
                 zip.putNextEntry(new ZipEntry(fileName));
                 zip.write(exportCsv(id));
