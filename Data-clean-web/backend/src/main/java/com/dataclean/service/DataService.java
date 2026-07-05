@@ -7,12 +7,14 @@ import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.CleanRuleTemplate;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
+import com.dataclean.entity.DataFileVersion;
 import com.dataclean.entity.DataRow;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.entity.UserAccount;
 import com.dataclean.repository.CleanRuleTemplateRepository;
 import com.dataclean.repository.CleanIssueRecordRepository;
 import com.dataclean.repository.DataFileRepository;
+import com.dataclean.repository.DataFileVersionRepository;
 import com.dataclean.repository.DataRowRepository;
 import com.dataclean.repository.OperationLogRepository;
 import com.dataclean.repository.UserAccountRepository;
@@ -63,6 +65,7 @@ import javax.crypto.spec.PBEKeySpec;
 public class DataService {
     private static final Logger log = LoggerFactory.getLogger(DataService.class);
     private final DataFileRepository fileRepository;
+    private final DataFileVersionRepository versionRepository;
     private final DataRowRepository rowRepository;
     private final UserAccountRepository userRepository;
     private final OperationLogRepository operationLogRepository;
@@ -85,8 +88,9 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
+    public DataService(DataFileRepository fileRepository, DataFileVersionRepository versionRepository, DataRowRepository rowRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
+        this.versionRepository = versionRepository;
         this.rowRepository = rowRepository;
         this.userRepository = userRepository;
         this.operationLogRepository = operationLogRepository;
@@ -470,6 +474,7 @@ public class DataService {
     public void deleteFile(Long fileId) throws IOException {
         DataFile file = ownedFile(fileId);
         issueRepository.deleteByFileId(fileId);
+        versionRepository.deleteByFileId(fileId);
         rowRepository.deleteByFileId(fileId);
         fileRepository.deleteById(fileId);
         if (file.getStoragePath() != null && !file.getStoragePath().startsWith("demo/")) {
@@ -561,6 +566,11 @@ public class DataService {
     public Map<String, Object> clean(Long fileId, CleanRequest request) throws Exception {
         DataFile file = ownedFile(fileId);
         List<DataRow> dbRows = rowRepository.findByFileIdOrderByRowIndexAsc(fileId);
+        List<Map<String, String>> originalRows = new ArrayList<Map<String, String>>();
+        for (DataRow dbRow : dbRows) {
+            originalRows.add(jsonToMap(dbRow.getRowJson()));
+        }
+        saveCurrentVersion(file, originalRows, "BEFORE_CLEAN");
         Set<String> seen = new HashSet<String>();
         List<Map<String, String>> cleaned = new ArrayList<Map<String, String>>();
         List<CleanIssueRecord> issues = new ArrayList<CleanIssueRecord>();
@@ -660,6 +670,53 @@ public class DataService {
         result.put("cleanRows", cleaned.size());
         result.put("rules", request);
         recordAudit("CLEAN_FILE", "FILE", fileId, "清洗文件：" + file.getFileName());
+        return result;
+    }
+
+    public List<Map<String, Object>> listFileVersions(Long fileId) {
+        DataFile file = ownedFile(fileId);
+        List<DataFileVersion> versions = versionRepository.findByFileIdAndOwnerUsernameOrderByVersionNoDesc(fileId, file.getOwnerUsername());
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (DataFileVersion version : versions) {
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("id", version.getId());
+            item.put("versionNo", version.getVersionNo());
+            item.put("actionType", version.getActionType());
+            item.put("rowCount", version.getRowCount());
+            item.put("fieldCount", version.getFieldCount());
+            item.put("missingCells", version.getMissingCells());
+            item.put("duplicateRows", version.getDuplicateRows());
+            item.put("cleanedRows", version.getCleanedRows());
+            item.put("status", version.getStatus());
+            item.put("createdAt", version.getCreatedAt());
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> restoreFileVersion(Long fileId, Long versionId) throws Exception {
+        DataFile file = ownedFile(fileId);
+        DataFileVersion version = versionRepository.findByIdAndFileIdAndOwnerUsername(versionId, fileId, file.getOwnerUsername())
+                .orElseThrow(() -> new IllegalArgumentException("文件版本不存在或无权访问"));
+        saveCurrentVersion(file, rowsOf(fileId), "BEFORE_RESTORE");
+        List<LinkedHashMap<String, String>> rawRows = mapper.readValue(version.getRowsJson(), new TypeReference<List<LinkedHashMap<String, String>>>() {});
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>(rawRows);
+        rowRepository.deleteByFileId(fileId);
+        issueRepository.deleteByFileId(fileId);
+        saveRows(fileId, rows);
+        file.setRowCount((long) rows.size());
+        file.setFieldCount(rows.isEmpty() ? 0 : rows.get(0).keySet().size());
+        file.setMissingCells(countMissing(rows));
+        file.setDuplicateRows(countDuplicates(rows));
+        file.setCleanedRows(rows.size());
+        file.setStatus("已恢复到版本 " + version.getVersionNo());
+        fileRepository.save(file);
+        recordAudit("RESTORE_FILE_VERSION", "FILE", fileId, "恢复文件版本：" + version.getVersionNo());
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("version", version.getVersionNo());
+        result.put("rowCount", rows.size());
         return result;
     }
 
@@ -943,6 +1000,23 @@ public class DataService {
             entities.add(entity);
         }
         rowRepository.saveAll(entities);
+    }
+
+    private DataFileVersion saveCurrentVersion(DataFile file, List<Map<String, String>> rows, String actionType) throws Exception {
+        DataFileVersion version = new DataFileVersion();
+        version.setFileId(file.getId());
+        version.setOwnerUsername(file.getOwnerUsername());
+        version.setVersionNo((int) versionRepository.countByFileIdAndOwnerUsername(file.getId(), file.getOwnerUsername()) + 1);
+        version.setActionType(actionType);
+        version.setRowCount((long) rows.size());
+        version.setFieldCount(rows.isEmpty() ? 0 : rows.get(0).keySet().size());
+        version.setMissingCells(countMissing(rows));
+        version.setDuplicateRows(countDuplicates(rows));
+        version.setCleanedRows(rows.size());
+        version.setStatus(file.getStatus());
+        version.setRowsJson(mapper.writeValueAsString(rows));
+        version.setCreatedAt(LocalDateTime.now());
+        return versionRepository.save(version);
     }
 
     private List<Long> normalizeIds(List<Long> fileIds) {

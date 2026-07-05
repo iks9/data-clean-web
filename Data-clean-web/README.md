@@ -24,6 +24,7 @@ Data-clean-web
 - 首页概览：文件总数、今日上传、数据总行数、异常数据、文件类型占比、质量概览、趋势图、字段统计。
 - 文件上传：支持 Excel/CSV 上传，自动解析字段、行数、缺失值、重复值，并可保存业务分类、业务来源和标签。
 - 文件管理：支持单文件预览、分析、报告、导出、删除，列表中展示业务信息，搜索可按文件名、类型、分类、来源、标签匹配。
+- 文件版本：清洗和恢复前自动保存版本快照，支持查看历史版本并恢复到指定版本。
 - 批量操作：支持多选文件后批量导出 ZIP、批量删除、清空选择。
 - 数据预览：支持分页查看，适合较大文件手动检查。
 - 数据清洗：支持空格处理、不可见字符清理、全角转半角、日期标准化、数字/金额标准化、多分隔符统一、缺失值填充、重复行删除，并可保存/复用清洗规则模板、导出清洗问题记录。
@@ -119,6 +120,8 @@ GET    /api/files?keyword=关键词
 POST   /api/files/upload    multipart: file，可选 businessCategory/businessSource/tags
 GET    /api/files/{id}/preview
 POST   /api/files/{id}/clean
+GET    /api/files/{id}/versions
+POST   /api/files/{id}/versions/{versionId}/restore
 GET    /api/files/{id}/clean/issues
 GET    /api/files/{id}/clean/issues/export
 GET    /api/clean/templates

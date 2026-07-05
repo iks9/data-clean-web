@@ -105,6 +105,16 @@ public class DataController {
         return ApiResponse.ok(dataService.clean(id, request));
     }
 
+    @GetMapping("/files/{id}/versions")
+    public ApiResponse<List<Map<String, Object>>> fileVersions(@PathVariable Long id) {
+        return ApiResponse.ok(dataService.listFileVersions(id));
+    }
+
+    @PostMapping("/files/{id}/versions/{versionId}/restore")
+    public ApiResponse<Map<String, Object>> restoreFileVersion(@PathVariable Long id, @PathVariable Long versionId) throws Exception {
+        return ApiResponse.ok(dataService.restoreFileVersion(id, versionId));
+    }
+
     @GetMapping("/files/{id}/clean/issues")
     public ApiResponse<List<CleanIssueRecord>> cleanIssues(@PathVariable Long id) {
         return ApiResponse.ok(dataService.cleanIssues(id));

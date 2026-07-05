@@ -273,6 +273,12 @@
                 <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
                 <div><span>问题记录</span><b>{{ cleanResult.issueCount ?? 0 }}</b></div>
               </div>
+              <div class="version-toolbar">
+                <el-select v-model="selectedVersionId" clearable placeholder="选择历史版本">
+                  <el-option v-for="version in fileVersions" :key="version.id" :label="`版本 ${version.versionNo} / ${version.actionType} / ${version.rowCount} 行`" :value="version.id" />
+                </el-select>
+                <el-button plain :disabled="!selectedVersionId" @click="restoreSelectedVersion">恢复版本</el-button>
+              </div>
             </Panel>
           </div>
 
@@ -650,6 +656,8 @@ const cleaning = ref(false)
 const cleanResult = ref({})
 const cleanTemplates = ref([])
 const selectedTemplateId = ref(null)
+const fileVersions = ref([])
+const selectedVersionId = ref(null)
 const report = ref({})
 const reportReady = ref(false)
 const profile = ref({ fields: [] })
@@ -990,6 +998,7 @@ async function handleFileSelect() {
   previewPage.value = 1
   await loadPreview()
   await loadProfile()
+  await loadFileVersions()
   applyAnalysisDefaults()
 }
 
@@ -1008,6 +1017,36 @@ async function runClean() {
     ElMessage.error(e.message || '清洗失败')
   } finally {
     cleaning.value = false
+  }
+}
+
+async function loadFileVersions() {
+  if (!selectedFileId.value) {
+    fileVersions.value = []
+    selectedVersionId.value = null
+    return
+  }
+  try {
+    fileVersions.value = await api.fileVersions(selectedFileId.value)
+    if (selectedVersionId.value && !fileVersions.value.some(version => version.id === selectedVersionId.value)) {
+      selectedVersionId.value = null
+    }
+  } catch (e) {
+    fileVersions.value = []
+  }
+}
+
+async function restoreSelectedVersion() {
+  if (!selectedFileId.value || !selectedVersionId.value) return
+  try {
+    await api.restoreFileVersion(selectedFileId.value, selectedVersionId.value)
+    ElMessage.success('文件版本已恢复')
+    cleanResult.value = {}
+    selectedVersionId.value = null
+    await refreshAll()
+    await handleFileSelect()
+  } catch (e) {
+    ElMessage.error(e.message || '文件版本恢复失败')
   }
 }
 

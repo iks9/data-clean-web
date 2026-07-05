@@ -56,6 +56,8 @@ export const api = {
   preview: (id, page = 1, size = 10) => http.get(`/files/${id}/preview`, { params: { page, size } }),
   profile: (id) => http.get(`/files/${id}/profile`),
   clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
+  fileVersions: (id) => http.get(`/files/${id}/versions`),
+  restoreFileVersion: (id, versionId) => http.post(`/files/${id}/versions/${versionId}/restore`),
   cleanTemplates: () => http.get('/clean/templates'),
   saveCleanTemplate: (payload) => http.post('/clean/templates', payload),
   deleteCleanTemplate: (id) => http.delete(`/clean/templates/${id}`),
