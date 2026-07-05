@@ -13,6 +13,7 @@ public class CleanRequest {
     private boolean fullWidthToHalfWidth = true;
     private boolean normalizeDate = true;
     private boolean normalizeNumber = true;
+    private boolean maskSensitive = false;
     private String fillValue = "未知";
     private String targetSeparator = ",";
     private String textCase = "none";
@@ -38,6 +39,8 @@ public class CleanRequest {
     public void setNormalizeDate(boolean normalizeDate) { this.normalizeDate = normalizeDate; }
     public boolean isNormalizeNumber() { return normalizeNumber; }
     public void setNormalizeNumber(boolean normalizeNumber) { this.normalizeNumber = normalizeNumber; }
+    public boolean isMaskSensitive() { return maskSensitive; }
+    public void setMaskSensitive(boolean maskSensitive) { this.maskSensitive = maskSensitive; }
     public String getFillValue() { return fillValue; }
     public void setFillValue(String fillValue) { this.fillValue = fillValue; }
     public String getTargetSeparator() { return targetSeparator; }

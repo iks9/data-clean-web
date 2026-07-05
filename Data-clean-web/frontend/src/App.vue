@@ -285,6 +285,7 @@
                 <el-checkbox v-model="cleanRules.normalizeDate">日期格式统一为 yyyy-MM-dd</el-checkbox>
                 <el-checkbox v-model="cleanRules.normalizeNumber">金额/数字格式标准化</el-checkbox>
                 <el-checkbox v-model="cleanRules.normalizeSeparators">多分隔符统一</el-checkbox>
+                <el-checkbox v-model="cleanRules.maskSensitive">敏感数据脱敏</el-checkbox>
               </div>
               <div class="inline-form">
                 <el-select v-model="cleanRules.textCase" placeholder="英文大小写">
@@ -356,6 +357,7 @@
                 <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
                 <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
                 <div><span>自定义替换</span><b>{{ cleanResult.customReplacements ?? 0 }}</b></div>
+                <div><span>脱敏单元格</span><b>{{ cleanResult.maskedCells ?? 0 }}</b></div>
                 <div><span>问题记录</span><b>{{ cleanResult.issueCount ?? 0 }}</b></div>
               </div>
               <div class="version-toolbar">
@@ -857,6 +859,7 @@ const cleanRules = reactive({
   fullWidthToHalfWidth: true,
   normalizeDate: true,
   normalizeNumber: true,
+  maskSensitive: false,
   fillValue: '未知',
   targetSeparator: ',',
   textCase: 'none',
@@ -1559,6 +1562,7 @@ function buildCleanRuleFlow() {
         fullWidthToHalfWidth: rules.fullWidthToHalfWidth,
         normalizeDate: rules.normalizeDate,
         normalizeNumber: rules.normalizeNumber,
+        maskSensitive: rules.maskSensitive,
         normalizeSeparators: rules.normalizeSeparators,
         targetSeparator: rules.targetSeparator,
         textCase: rules.textCase,
@@ -1688,6 +1692,7 @@ function resetCleanRules() {
   cleanRules.fullWidthToHalfWidth = true
   cleanRules.normalizeDate = true
   cleanRules.normalizeNumber = true
+  cleanRules.maskSensitive = false
   cleanRules.fillValue = '未知'
   cleanRules.targetSeparator = ','
   cleanRules.textCase = 'none'

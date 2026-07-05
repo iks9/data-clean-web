@@ -775,6 +775,7 @@ public class DataService {
         int normalizedDates = 0;
         int normalizedNumbers = 0;
         int customReplacements = 0;
+        int maskedCells = 0;
         int cleanRows = 0;
         int missingCells = 0;
         int fieldCount = 0;
@@ -839,6 +840,11 @@ public class DataService {
                     ReplacementResult replacementResult = applyReplacementRules(entry.getKey(), value, request.getReplacementRules());
                     value = replacementResult.value;
                     customReplacements += replacementResult.changed ? 1 : 0;
+                    MaskResult maskResult = applySensitiveMask(entry.getKey(), value, request.isMaskSensitive());
+                    value = maskResult.value;
+                    if (maskResult.changed) {
+                        maskedCells++;
+                    }
                     if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
                         value = applyTextCase(value, request.getTextCase());
                     }
@@ -897,6 +903,7 @@ public class DataService {
         result.put("normalizedDates", normalizedDates);
         result.put("normalizedNumbers", normalizedNumbers);
         result.put("customReplacements", customReplacements);
+        result.put("maskedCells", maskedCells);
         result.put("issueCount", issueCount);
         result.put("cleanRows", cleanRows);
         result.put("batchSize", CLEAN_BATCH_SIZE);
@@ -986,6 +993,7 @@ public class DataService {
                 value = normalizeSeparators(value, request.getTargetSeparator());
             }
             value = applyReplacementRules(entry.getKey(), value, request.getReplacementRules()).value;
+            value = applySensitiveMask(entry.getKey(), value, request.isMaskSensitive()).value;
             if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
                 value = applyTextCase(value, request.getTextCase());
             }
@@ -1169,6 +1177,65 @@ public class DataService {
     private boolean replacementFieldMatches(String fieldName, String targetField) {
         String target = targetField == null ? "" : targetField.trim();
         return target.isEmpty() || "*".equals(target) || Objects.equals(fieldName, target);
+    }
+
+    private MaskResult applySensitiveMask(String fieldName, String value, boolean enabled) {
+        if (!enabled || value == null || value.trim().isEmpty()) {
+            return new MaskResult(value, false);
+        }
+        String field = fieldName == null ? "" : fieldName.toLowerCase(Locale.ROOT);
+        String text = value.trim();
+        String masked = null;
+        if (isPhoneField(field) || text.matches("1\\d{10}")) {
+            masked = maskKeep(text, 3, 4);
+        } else if (isIdCardField(field) || text.matches("\\d{15}|\\d{17}[0-9Xx]")) {
+            masked = maskKeep(text, 4, 4);
+        } else if (isBankCardField(field) && text.replaceAll("\\D", "").length() >= 10) {
+            masked = maskKeep(text, 4, 4);
+        } else if (isAddressField(field) && text.length() > 8) {
+            masked = text.substring(0, Math.min(6, text.length())) + repeatMask(Math.min(8, Math.max(3, text.length() - 6)));
+        } else if (isNameField(field) && text.length() >= 2 && text.length() <= 8) {
+            masked = text.substring(0, 1) + repeatMask(text.length() - 1);
+        }
+        if (masked == null || Objects.equals(masked, value)) {
+            return new MaskResult(value, false);
+        }
+        return new MaskResult(masked, true);
+    }
+
+    private boolean isPhoneField(String field) {
+        return field.contains("手机号") || field.contains("手机") || field.contains("电话") || field.contains("mobile") || field.contains("phone") || field.contains("tel");
+    }
+
+    private boolean isIdCardField(String field) {
+        return field.contains("身份证") || field.contains("证件") || field.contains("idcard") || field.contains("identity");
+    }
+
+    private boolean isBankCardField(String field) {
+        return field.contains("银行卡") || field.contains("卡号") || field.contains("bankcard") || field.contains("card_no") || field.contains("cardno");
+    }
+
+    private boolean isAddressField(String field) {
+        return field.contains("地址") || field.contains("address");
+    }
+
+    private boolean isNameField(String field) {
+        return field.equals("姓名") || field.endsWith("姓名") || field.equals("name") || field.endsWith("_name");
+    }
+
+    private String maskKeep(String text, int prefix, int suffix) {
+        if (text.length() <= prefix + suffix) {
+            return repeatMask(text.length());
+        }
+        return text.substring(0, prefix) + repeatMask(text.length() - prefix - suffix) + text.substring(text.length() - suffix);
+    }
+
+    private String repeatMask(int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.max(count, 1); i++) {
+            sb.append('*');
+        }
+        return sb.toString();
     }
 
     public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {
@@ -2331,6 +2398,16 @@ public class DataService {
         private final boolean changed;
 
         private ReplacementResult(String value, boolean changed) {
+            this.value = value;
+            this.changed = changed;
+        }
+    }
+
+    private static class MaskResult {
+        private final String value;
+        private final boolean changed;
+
+        private MaskResult(String value, boolean changed) {
             this.value = value;
             this.changed = changed;
         }
