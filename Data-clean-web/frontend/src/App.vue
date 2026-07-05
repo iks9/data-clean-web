@@ -84,7 +84,7 @@
             <MetricCard title="异常数据" :value="dashboard.abnormalTotal || 0" desc="缺失或待处理数据" type="red" icon="WarningFilled" />
           </div>
 
-          <div class="chart-grid">
+          <div class="chart-grid dashboard-chart-grid">
             <Panel title="文件类型占比"><div ref="fileTypeChart" class="chart"></div></Panel>
             <Panel title="数据质量概览"><div ref="qualityChart" class="chart"></div></Panel>
             <Panel title="数据量趋势"><div ref="trendChart" class="chart"></div></Panel>
@@ -519,10 +519,10 @@
             <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
           </div>
           <div v-else class="chart-grid visual-grid">
-            <Panel title="文件类型占比"><div ref="visualFileTypeChart" class="chart"></div></Panel>
-            <Panel title="数据质量概览"><div ref="visualQualityChart" class="chart"></div></Panel>
-            <Panel title="数据量趋势"><div ref="visualTrendChart" class="chart"></div></Panel>
-            <Panel title="文件字段统计"><div ref="visualFieldChart" class="chart"></div></Panel>
+            <Panel title="业务分类分布"><div ref="visualFileTypeChart" class="chart"></div></Panel>
+            <Panel title="文件状态分布"><div ref="visualQualityChart" class="chart"></div></Panel>
+            <Panel title="后台任务状态"><div ref="visualTrendChart" class="chart"></div></Panel>
+            <Panel title="任务类型统计"><div ref="visualFieldChart" class="chart"></div></Panel>
           </div>
           <Panel v-if="files.length" title="图表操作" class="wide-panel">
             <div class="form-row">
@@ -1174,6 +1174,7 @@ function switchPage(key) {
     }
     if (key === 'visual') {
       await refreshAll()
+      await loadTasks()
       await nextTick()
       renderVisualDashboardCharts()
     }
@@ -2025,21 +2026,34 @@ function renderDashboardCharts() {
   renderPie(fileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
   renderDonut(qualityChart.value, dashboard.value.qualityChart || [])
   renderLine(trendChart.value, dashboard.value.trendChart || [])
-  renderBar(fieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
+  renderHorizontalBar(fieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
 }
 
 function renderVisualDashboardCharts() {
-  if (!dashboard.value) return
-  renderPie(visualFileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
-  renderDonut(visualQualityChart.value, dashboard.value.qualityChart || [])
-  renderLine(visualTrendChart.value, dashboard.value.trendChart || [])
-  renderBar(visualFieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
+  const categoryItems = countItems(files.value, file => file.businessCategory || '未分类')
+  const statusItems = countItems(files.value, file => file.status || '未知状态')
+  const taskStatusItems = countItems(tasks.value, task => taskStatusText(task.status))
+  const taskTypeItems = countItems(tasks.value, task => task.taskType || 'UNKNOWN')
+  renderPie(visualFileTypeChart.value, categoryItems.map(i => i.name), categoryItems.map(i => i.value), ['#1677ff', '#34c759', '#f7b500', '#8b5cf6', '#ff6b6b'])
+  renderDonut(visualQualityChart.value, statusItems)
+  renderHorizontalBar(visualTrendChart.value, taskStatusItems.map(i => i.name), taskStatusItems.map(i => i.value), '任务数')
+  renderHorizontalBar(visualFieldChart.value, taskTypeItems.map(i => i.name), taskTypeItems.map(i => i.value), '任务数')
 }
 
 async function refreshVisualCharts() {
   await refreshAll()
+  await loadTasks()
   await nextTick()
   renderVisualDashboardCharts()
+}
+
+function countItems(items, resolver) {
+  const counts = new Map()
+  for (const item of items || []) {
+    const key = resolver(item) || '未分类'
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return Array.from(counts.entries()).map(([name, value]) => ({ name, value }))
 }
 
 function renderAnalysisChart(labels, values) {
@@ -2224,6 +2238,41 @@ function renderBar(el, labels, values, name) {
     },
     yAxis: { type: 'value' },
     series: [{ name, type: 'bar', data: values, barWidth: 34, itemStyle: { color: '#1677ff', borderRadius: [6, 6, 0, 0] } }]
+  })
+}
+
+function renderHorizontalBar(el, labels, values, name) {
+  if (!el) return
+  const chart = getChart(el)
+  if (!values?.length) {
+    chart.setOption(emptyChartOption(), true)
+    return
+  }
+  const pairs = labels.map((label, index) => ({ label, value: values[index] ?? 0 }))
+  pairs.sort((a, b) => Number(a.value || 0) - Number(b.value || 0))
+  chart.setOption({
+    grid: { left: 92, right: 28, top: 28, bottom: 28 },
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'value' },
+    yAxis: {
+      type: 'category',
+      data: pairs.map(item => item.label),
+      axisLabel: {
+        color: '#5b667a',
+        fontSize: 11,
+        width: 76,
+        overflow: 'truncate',
+        formatter: formatAxisLabel
+      }
+    },
+    series: [{
+      name,
+      type: 'bar',
+      data: pairs.map(item => item.value),
+      barMaxWidth: 20,
+      itemStyle: { color: '#1677ff', borderRadius: [0, 6, 6, 0] },
+      label: { show: true, position: 'right', color: '#475467', fontSize: 11 }
+    }]
   })
 }
 

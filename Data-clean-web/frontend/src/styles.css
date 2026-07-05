@@ -279,9 +279,16 @@ body {
 
 .chart-grid {
   display: grid;
-  grid-template-columns: 1.05fr 1.05fr 1.35fr 1.25fr;
   gap: 16px;
   margin-bottom: 16px;
+}
+
+.dashboard-chart-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.visual-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .panel {
