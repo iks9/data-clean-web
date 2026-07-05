@@ -52,6 +52,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private RateRule ruleFor(HttpServletRequest request) {
         String method = request.getMethod();
         String path = request.getRequestURI();
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload/batch")) {
+            return new RateRule("UPLOAD_BATCH", 6, 60000);
+        }
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload")) {
             return new RateRule("UPLOAD", 30, 60000);
         }

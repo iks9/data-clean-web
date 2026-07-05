@@ -1200,7 +1200,8 @@ async function submitUpload() {
   let successCount = 0
   let lastUploadedFile = null
   try {
-    for (const uploadFile of selectedUploads.value) {
+    if (selectedUploads.value.length === 1) {
+      const uploadFile = selectedUploads.value[0]
       const form = new FormData()
       form.append('file', uploadFile)
       appendUploadMeta(form)
@@ -1220,6 +1221,22 @@ async function submitUpload() {
           message: e.message || '上传失败'
         })
       }
+    } else {
+      const form = new FormData()
+      selectedUploads.value.forEach(file => form.append('files', file))
+      appendUploadMeta(form)
+      const results = await api.uploadBatch(form)
+      results.forEach((item, index) => {
+        if (item.success) {
+          successCount += 1
+          lastUploadedFile = item.file || lastUploadedFile
+        }
+        uploadResults.value.push({
+          name: item.fileName || selectedUploads.value[index]?.name || `文件${index + 1}`,
+          status: item.success ? 'success' : 'error',
+          message: item.message || (item.success ? '已入库' : '上传失败')
+        })
+      })
     }
     await refreshAll()
     if (successCount > 0 && lastUploadedFile) {

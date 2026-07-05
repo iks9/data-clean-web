@@ -56,6 +56,9 @@ export const api = {
   upload: (formData) => http.post('/files/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
+  uploadBatch: (formData) => http.post('/files/upload/batch', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
   preview: (id, page = 1, size = 10, filters = {}) => http.get(`/files/${id}/preview`, { params: { page, size, ...filters } }),
   updateRow: (id, rowIndex, payload) => http.patch(`/files/${id}/rows/${rowIndex}`, payload),
   profile: (id) => http.get(`/files/${id}/profile`),

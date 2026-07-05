@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -128,6 +130,33 @@ public class DataController {
                                         @RequestParam(required = false) String businessSource,
                                         @RequestParam(required = false) String tags) throws Exception {
         return ApiResponse.ok(dataService.upload(file, businessCategory, businessSource, tags));
+    }
+
+    @PostMapping("/files/upload/batch")
+    public ApiResponse<List<Map<String, Object>>> uploadBatch(@RequestParam("files") MultipartFile[] files,
+                                                              @RequestParam(required = false) String businessCategory,
+                                                              @RequestParam(required = false) String businessSource,
+                                                              @RequestParam(required = false) String tags) {
+        if (files == null || files.length == 0) {
+            throw new IllegalArgumentException("请至少选择一个文件");
+        }
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (MultipartFile file : files) {
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("fileName", file == null ? "" : file.getOriginalFilename());
+            try {
+                DataFile saved = dataService.upload(file, businessCategory, businessSource, tags);
+                item.put("success", true);
+                item.put("message", "已入库");
+                item.put("file", saved);
+                item.put("fileId", saved.getId());
+            } catch (Exception e) {
+                item.put("success", false);
+                item.put("message", e.getMessage() == null ? "上传失败" : e.getMessage());
+            }
+            result.add(item);
+        }
+        return ApiResponse.ok(result);
     }
 
     @GetMapping("/files/{id}/preview")
