@@ -15,7 +15,9 @@ public interface DataRowRepository extends JpaRepository<DataRow, Long> {
     List<DataRow> findByFileIdOrderByRowIndexAsc(Long fileId);
     Optional<DataRow> findByFileIdAndRowIndex(Long fileId, Integer rowIndex);
     long countByFileId(Long fileId);
-    void deleteByFileId(Long fileId);
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from DataRow r where r.fileId = ?1")
+    int deleteByFileId(Long fileId);
     @Modifying
     @Query("update DataRow r set r.fileId = ?2 where r.fileId = ?1")
     int updateFileId(Long sourceFileId, Long targetFileId);
