@@ -585,7 +585,16 @@
               </el-table-column>
               <el-table-column fixed="right" label="操作" width="130">
                 <template #default="{ row }">
-                  <el-button link type="primary" :disabled="!row.downloadable" @click="downloadTask(row)">下载结果</el-button>
+                  <el-tooltip :content="row.downloadHint || taskActionText(row)" placement="top" :disabled="row.downloadable">
+                    <el-button
+                      link
+                      :type="row.downloadable ? 'primary' : 'info'"
+                      :disabled="!row.downloadable"
+                      @click="downloadTask(row)"
+                    >
+                      {{ taskActionText(row) }}
+                    </el-button>
+                  </el-tooltip>
                 </template>
               </el-table-column>
             </el-table>
@@ -1105,6 +1114,15 @@ function taskStatusType(status) {
   if (status === 'FAILED') return 'danger'
   if (status === 'RUNNING') return 'warning'
   return 'info'
+}
+
+function taskActionText(row) {
+  if (row?.downloadable) return '下载结果'
+  if (row?.status === 'FAILED') return '任务失败'
+  if (row?.status === 'RUNNING' || row?.status === 'PENDING') return '等待完成'
+  if (row?.downloadHint?.includes('清理') || row?.downloadHint?.includes('不存在')) return '文件已清理'
+  if (row?.taskType === 'CLEAN') return '无需下载'
+  return '无结果文件'
 }
 
 async function downloadTask(row) {

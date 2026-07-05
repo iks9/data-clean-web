@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -63,10 +64,14 @@ public class TaskService {
 
     public TaskDownloadFile downloadTaskResult(Long id) throws Exception {
         TaskRecord task = ownedTask(id);
-        if (!"SUCCESS".equals(task.getStatus()) || task.getResultFilePath() == null || task.getResultFilePath().trim().isEmpty()) {
+        if (!"SUCCESS".equals(task.getStatus()) || isBlank(task.getResultFilePath())) {
             throw new IllegalArgumentException("任务尚未生成可下载结果");
         }
-        byte[] bytes = Files.readAllBytes(Paths.get(task.getResultFilePath()));
+        Path resultPath = Paths.get(task.getResultFilePath());
+        if (!Files.isRegularFile(resultPath)) {
+            throw new IllegalArgumentException("任务结果文件已被清理或不存在，请重新提交导出任务");
+        }
+        byte[] bytes = Files.readAllBytes(resultPath);
         return new TaskDownloadFile(bytes, task.getResultFileName(), task.getResultContentType());
     }
 
@@ -118,7 +123,33 @@ public class TaskService {
         item.put("createdAt", task.getCreatedAt());
         item.put("startedAt", task.getStartedAt());
         item.put("finishedAt", task.getFinishedAt());
-        item.put("downloadable", "SUCCESS".equals(task.getStatus()) && task.getResultFilePath() != null && !task.getResultFilePath().trim().isEmpty());
+        boolean hasResultPath = "SUCCESS".equals(task.getStatus()) && !isBlank(task.getResultFilePath());
+        boolean downloadable = hasResultPath && Files.isRegularFile(Paths.get(task.getResultFilePath()));
+        item.put("downloadable", downloadable);
+        item.put("downloadHint", downloadHint(task, hasResultPath, downloadable));
         return item;
+    }
+
+    private String downloadHint(TaskRecord task, boolean hasResultPath, boolean downloadable) {
+        if (downloadable) {
+            return "可下载";
+        }
+        if ("FAILED".equals(task.getStatus())) {
+            return "任务失败，无结果文件";
+        }
+        if ("RUNNING".equals(task.getStatus()) || "PENDING".equals(task.getStatus())) {
+            return "任务尚未完成";
+        }
+        if ("CLEAN".equals(task.getTaskType())) {
+            return "清洗任务已写入数据库，无独立下载文件";
+        }
+        if (hasResultPath) {
+            return "结果文件已被清理或不存在";
+        }
+        return "无结果文件";
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 }
