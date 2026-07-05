@@ -20,7 +20,7 @@
       </template>
     </el-table-column>
     <el-table-column prop="status" label="状态" width="120">
-      <template #default="{ row }"><span class="status-dot"></span>{{ row.status }}</template>
+      <template #default="{ row }"><span class="status-dot"></span>{{ displayFileStatus(row.status) }}</template>
     </el-table-column>
     <el-table-column prop="uploadTime" label="上传时间" min-width="190" />
     <el-table-column label="操作" width="320" fixed="right">
@@ -51,6 +51,11 @@ const props = defineProps({
 })
 
 const tableRef = ref(null)
+
+function displayFileStatus(status) {
+  if (status === '处理完成') return '已入库'
+  return status || '已入库'
+}
 
 watch(() => props.clearSelectionToken, () => {
   tableRef.value?.clearSelection()

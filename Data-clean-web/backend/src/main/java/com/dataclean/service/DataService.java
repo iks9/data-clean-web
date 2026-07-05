@@ -622,7 +622,7 @@ public class DataService {
         df.setBusinessSource(normalizeMeta(businessSource));
         df.setTags(normalizeMeta(tags));
         df.setStoragePath(target.toString());
-        saveRowsAndStats(df, rows, "处理完成");
+        saveRowsAndStats(df, rows, "已入库");
         recordAudit("UPLOAD_FILE", "FILE", df.getId(), "上传文件：" + df.getFileName());
         return df;
     }
@@ -1521,7 +1521,7 @@ public class DataService {
         file.setFileType(type);
         file.setFileSize((long) rows.size() * 128);
         file.setStoragePath("demo/" + name);
-        saveRowsAndStats(file, rows, "处理完成");
+        saveRowsAndStats(file, rows, "已入库");
     }
 
     private void saveRowsAndStats(DataFile file, List<Map<String, String>> rows, String status) throws Exception {
