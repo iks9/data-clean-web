@@ -105,6 +105,13 @@ public class DataController {
         return ApiResponse.ok(dataService.clean(id, request));
     }
 
+    @PostMapping("/files/{id}/clean/preview")
+    public ApiResponse<Map<String, Object>> previewClean(@PathVariable Long id,
+                                                         @RequestBody CleanRequest request,
+                                                         @RequestParam(defaultValue = "20") int size) throws Exception {
+        return ApiResponse.ok(dataService.previewClean(id, request, size));
+    }
+
     @GetMapping("/files/{id}/versions")
     public ApiResponse<List<Map<String, Object>>> fileVersions(@PathVariable Long id) {
         return ApiResponse.ok(dataService.listFileVersions(id));

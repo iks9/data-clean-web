@@ -273,6 +273,7 @@
                 <el-button plain @click="addReplacementRule">添加替换规则</el-button>
               </div>
               <div class="form-row clean-actions">
+                <el-button plain :loading="cleanPreviewing" @click="previewCleanRules">预览规则效果</el-button>
                 <el-button type="primary" :loading="cleaning" @click="runClean">执行清洗</el-button>
                 <el-button @click="resetCleanRules">重置规则</el-button>
                 <el-button plain :disabled="!selectedFileId || !cleanResult.issueCount" @click="exportCleanIssues">导出问题记录</el-button>
@@ -300,6 +301,17 @@
               </div>
             </Panel>
           </div>
+
+          <Panel v-if="cleanPreviewResult.afterRows?.length" title="规则样本预览" class="wide-panel">
+            <div class="clean-preview-summary">
+              <span>样本 {{ cleanPreviewResult.sampleRows || 0 }} 行</span>
+              <span>变更 {{ cleanPreviewResult.changedRows || 0 }} 行</span>
+              <span>移除 {{ cleanPreviewResult.removedRows || 0 }} 行</span>
+            </div>
+            <el-table :data="cleanPreviewResult.afterRows" border height="320" class="data-table">
+              <el-table-column v-for="header in cleanPreviewResult.headers" :key="header" :prop="header" :label="header" min-width="130" />
+            </el-table>
+          </Panel>
 
           <Panel v-if="selectedFileId" title="清洗后数据预览">
             <el-table :data="preview.rows" border height="360" class="data-table">
@@ -686,7 +698,9 @@ const uploadMeta = reactive({
   tags: ''
 })
 const cleaning = ref(false)
+const cleanPreviewing = ref(false)
 const cleanResult = ref({})
+const cleanPreviewResult = ref({ headers: [], beforeRows: [], afterRows: [] })
 const cleanTemplates = ref([])
 const selectedTemplateId = ref(null)
 const fileVersions = ref([])
@@ -1067,6 +1081,22 @@ async function runClean() {
   }
 }
 
+async function previewCleanRules() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择需要预览的文件')
+    return
+  }
+  cleanPreviewing.value = true
+  try {
+    cleanPreviewResult.value = await api.cleanPreview(selectedFileId.value, cleanRules, 20)
+    ElMessage.success('规则样本预览已生成')
+  } catch (e) {
+    ElMessage.error(e.message || '规则样本预览失败')
+  } finally {
+    cleanPreviewing.value = false
+  }
+}
+
 async function loadFileVersions() {
   if (!selectedFileId.value) {
     fileVersions.value = []
@@ -1283,6 +1313,7 @@ function resetCleanRules() {
   cleanRules.defaultFieldType = 'auto'
   cleanRules.targetFields = []
   cleanRules.replacementRules = []
+  cleanPreviewResult.value = { headers: [], beforeRows: [], afterRows: [] }
   ElMessage.success('清洗规则已重置')
 }
 

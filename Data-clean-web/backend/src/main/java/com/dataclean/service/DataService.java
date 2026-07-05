@@ -688,6 +688,98 @@ public class DataService {
         return result;
     }
 
+    public Map<String, Object> previewClean(Long fileId, CleanRequest request, int size) throws Exception {
+        ownedFile(fileId);
+        int sampleSize = Math.max(5, Math.min(size <= 0 ? 20 : size, 100));
+        Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(0, sampleSize));
+        List<Map<String, String>> beforeRows = new ArrayList<Map<String, String>>();
+        List<Map<String, String>> afterRows = new ArrayList<Map<String, String>>();
+        Set<String> seen = new HashSet<String>();
+        int changedRows = 0;
+        int removedRows = 0;
+        for (DataRow dbRow : rowPage.getContent()) {
+            Map<String, String> row = jsonToMap(dbRow.getRowJson());
+            beforeRows.add(row);
+            if (request.isRemoveEmptyRows() && isEmptyRow(row)) {
+                removedRows++;
+                continue;
+            }
+            Map<String, String> next = previewCleanRow(row, request);
+            String sign = mapper.writeValueAsString(next);
+            if (request.isRemoveDuplicates() && seen.contains(sign)) {
+                removedRows++;
+                continue;
+            }
+            seen.add(sign);
+            if (!Objects.equals(row, next)) {
+                changedRows++;
+            }
+            afterRows.add(next);
+        }
+        List<String> headers = headersFor(fileId, beforeRows);
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("headers", headers);
+        result.put("beforeRows", beforeRows);
+        result.put("afterRows", afterRows);
+        result.put("sampleRows", beforeRows.size());
+        result.put("changedRows", changedRows);
+        result.put("removedRows", removedRows);
+        result.put("previewedAt", LocalDateTime.now().toString());
+        recordAudit("PREVIEW_CLEAN_RULES", "FILE", fileId, "预览清洗规则样本：" + beforeRows.size());
+        return result;
+    }
+
+    private Map<String, String> previewCleanRow(Map<String, String> row, CleanRequest request) {
+        Map<String, String> next = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> entry : row.entrySet()) {
+            if (!shouldCleanField(request, entry.getKey())) {
+                next.put(entry.getKey(), entry.getValue());
+                continue;
+            }
+            String fieldType = cleanFieldType(request.getDefaultFieldType());
+            String value = entry.getValue();
+            if (request.isRemoveInvisibleChars() && value != null) {
+                value = removeInvisibleChars(value);
+            }
+            if (request.isFullWidthToHalfWidth() && value != null) {
+                value = toHalfWidth(value);
+            }
+            if (request.isTrimSpaces() && value != null) {
+                value = value.trim().replaceAll("\\s+", " ");
+            }
+            boolean structuredValue = false;
+            boolean dateColumn = isDateField(entry.getKey());
+            boolean numberColumn = isNumberField(entry.getKey());
+            boolean identifierColumn = isIdentifierField(entry.getKey());
+            if (request.isNormalizeDate() && value != null && ("auto".equals(fieldType) || "date".equals(fieldType) || dateColumn)) {
+                String normalizedDate = normalizeDateValue(value);
+                if (!normalizedDate.equals(value)) {
+                    value = normalizedDate;
+                    structuredValue = true;
+                }
+            }
+            if (request.isNormalizeNumber() && value != null && !dateColumn && !identifierColumn && ("auto".equals(fieldType) || "number".equals(fieldType) || numberColumn)) {
+                String normalizedNumber = normalizeNumberValue(value, entry.getKey());
+                if (!normalizedNumber.equals(value)) {
+                    value = normalizedNumber;
+                    structuredValue = true;
+                }
+            }
+            if (request.isNormalizeSeparators() && value != null && !structuredValue && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                value = normalizeSeparators(value, request.getTargetSeparator());
+            }
+            value = applyReplacementRules(entry.getKey(), value, request.getReplacementRules()).value;
+            if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                value = applyTextCase(value, request.getTextCase());
+            }
+            if (request.isFillBlank() && (value == null || value.trim().isEmpty())) {
+                value = request.getFillValue();
+            }
+            next.put(entry.getKey(), value);
+        }
+        return next;
+    }
+
     public List<Map<String, Object>> listFileVersions(Long fileId) {
         DataFile file = ownedFile(fileId);
         List<DataFileVersion> versions = versionRepository.findByFileIdAndOwnerUsernameOrderByVersionNoDesc(fileId, file.getOwnerUsername());

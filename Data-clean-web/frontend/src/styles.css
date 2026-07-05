@@ -442,6 +442,22 @@ body {
   align-items: center;
 }
 
+.clean-preview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.clean-preview-summary span {
+  padding: 6px 10px;
+  color: #475467;
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
 .upload-box {
   margin-bottom: 16px;
 }
