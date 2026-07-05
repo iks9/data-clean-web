@@ -76,6 +76,8 @@ import javax.crypto.spec.PBEKeySpec;
 public class DataService {
     private static final Logger log = LoggerFactory.getLogger(DataService.class);
     private static final int PROFILE_SAMPLE_LIMIT = 5000;
+    private static final int CLEAN_BATCH_SIZE = 1000;
+    private static final int ISSUE_BATCH_SIZE = 500;
     private final DataFileRepository fileRepository;
     private final DataFileVersionRepository versionRepository;
     private final DataRowRepository rowRepository;
@@ -713,103 +715,130 @@ public class DataService {
     @Transactional
     public Map<String, Object> clean(Long fileId, CleanRequest request) throws Exception {
         DataFile file = ownedFile(fileId);
-        List<DataRow> dbRows = rowRepository.findByFileIdOrderByRowIndexAsc(fileId);
-        List<Map<String, String>> originalRows = new ArrayList<Map<String, String>>();
-        for (DataRow dbRow : dbRows) {
-            originalRows.add(jsonToMap(dbRow.getRowJson()));
-        }
-        saveCurrentVersion(file, originalRows, "BEFORE_CLEAN");
+        saveCurrentVersionForFile(file, "BEFORE_CLEAN");
         Set<String> seen = new HashSet<String>();
-        List<Map<String, String>> cleaned = new ArrayList<Map<String, String>>();
-        List<CleanIssueRecord> issues = new ArrayList<CleanIssueRecord>();
+        List<DataRow> cleanedBatch = new ArrayList<DataRow>();
+        List<CleanIssueRecord> issueBatch = new ArrayList<CleanIssueRecord>();
+        Long tempFileId = -Math.abs(System.nanoTime());
         int duplicates = 0;
         int filled = 0;
         int emptyRows = 0;
         int normalizedDates = 0;
         int normalizedNumbers = 0;
         int customReplacements = 0;
+        int cleanRows = 0;
+        int missingCells = 0;
+        int fieldCount = 0;
+        int issueCount = 0;
         issueRepository.deleteByFileId(fileId);
-        for (DataRow dbRow : dbRows) {
-            Map<String, String> row = jsonToMap(dbRow.getRowJson());
-            if (request.isRemoveEmptyRows() && isEmptyRow(row)) {
-                emptyRows++;
-                issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "EMPTY_ROW", null, null, null, row, "删除全空行"));
-                continue;
+        int page = 0;
+        while (true) {
+            Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(page, CLEAN_BATCH_SIZE));
+            if (rowPage.getContent().isEmpty()) {
+                break;
             }
-            Map<String, String> next = new LinkedHashMap<String, String>();
-            for (Map.Entry<String, String> entry : row.entrySet()) {
-                if (!shouldCleanField(request, entry.getKey())) {
-                    next.put(entry.getKey(), entry.getValue());
+            for (DataRow dbRow : rowPage.getContent()) {
+                Map<String, String> row = jsonToMap(dbRow.getRowJson());
+                if (request.isRemoveEmptyRows() && isEmptyRow(row)) {
+                    emptyRows++;
+                    issueBatch.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "EMPTY_ROW", null, null, null, row, "删除全空行"));
+                    issueCount++;
+                    saveIssueBatchIfNeeded(issueBatch);
                     continue;
                 }
-                String fieldType = cleanFieldType(request.getDefaultFieldType());
-                String originalValue = entry.getValue();
-                String value = originalValue;
-                if (request.isRemoveInvisibleChars() && value != null) {
-                    value = removeInvisibleChars(value);
-                }
-                if (request.isFullWidthToHalfWidth() && value != null) {
-                    value = toHalfWidth(value);
-                }
-                if (request.isTrimSpaces() && value != null) {
-                    value = value.trim().replaceAll("\\s+", " ");
-                }
-                boolean structuredValue = false;
-                boolean dateColumn = isDateField(entry.getKey());
-                boolean numberColumn = isNumberField(entry.getKey());
-                boolean identifierColumn = isIdentifierField(entry.getKey());
-                if (request.isNormalizeDate() && value != null && ("auto".equals(fieldType) || "date".equals(fieldType) || dateColumn)) {
-                    String normalizedDate = normalizeDateValue(value);
-                    if (!normalizedDate.equals(value)) {
-                        value = normalizedDate;
-                        normalizedDates++;
-                        structuredValue = true;
+                Map<String, String> next = new LinkedHashMap<String, String>();
+                for (Map.Entry<String, String> entry : row.entrySet()) {
+                    if (!shouldCleanField(request, entry.getKey())) {
+                        next.put(entry.getKey(), entry.getValue());
+                        continue;
+                    }
+                    String fieldType = cleanFieldType(request.getDefaultFieldType());
+                    String originalValue = entry.getValue();
+                    String value = originalValue;
+                    if (request.isRemoveInvisibleChars() && value != null) {
+                        value = removeInvisibleChars(value);
+                    }
+                    if (request.isFullWidthToHalfWidth() && value != null) {
+                        value = toHalfWidth(value);
+                    }
+                    if (request.isTrimSpaces() && value != null) {
+                        value = value.trim().replaceAll("\\s+", " ");
+                    }
+                    boolean structuredValue = false;
+                    boolean dateColumn = isDateField(entry.getKey());
+                    boolean numberColumn = isNumberField(entry.getKey());
+                    boolean identifierColumn = isIdentifierField(entry.getKey());
+                    if (request.isNormalizeDate() && value != null && ("auto".equals(fieldType) || "date".equals(fieldType) || dateColumn)) {
+                        String normalizedDate = normalizeDateValue(value);
+                        if (!normalizedDate.equals(value)) {
+                            value = normalizedDate;
+                            normalizedDates++;
+                            structuredValue = true;
+                        }
+                    }
+                    if (request.isNormalizeNumber() && value != null && !dateColumn && !identifierColumn && ("auto".equals(fieldType) || "number".equals(fieldType) || numberColumn)) {
+                        String normalizedNumber = normalizeNumberValue(value, entry.getKey());
+                        if (!normalizedNumber.equals(value)) {
+                            value = normalizedNumber;
+                            normalizedNumbers++;
+                            structuredValue = true;
+                        }
+                    }
+                    if (request.isNormalizeSeparators() && value != null && !structuredValue && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                        value = normalizeSeparators(value, request.getTargetSeparator());
+                    }
+                    ReplacementResult replacementResult = applyReplacementRules(entry.getKey(), value, request.getReplacementRules());
+                    value = replacementResult.value;
+                    customReplacements += replacementResult.changed ? 1 : 0;
+                    if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
+                        value = applyTextCase(value, request.getTextCase());
+                    }
+                    if (request.isFillBlank() && (value == null || value.trim().isEmpty())) {
+                        value = request.getFillValue();
+                        filled++;
+                    }
+                    next.put(entry.getKey(), value);
+                    if (!Objects.equals(originalValue, value)) {
+                        issueBatch.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "FIELD_CHANGED", entry.getKey(), originalValue, value, row, "字段清洗变更"));
+                        issueCount++;
+                        saveIssueBatchIfNeeded(issueBatch);
                     }
                 }
-                if (request.isNormalizeNumber() && value != null && !dateColumn && !identifierColumn && ("auto".equals(fieldType) || "number".equals(fieldType) || numberColumn)) {
-                    String normalizedNumber = normalizeNumberValue(value, entry.getKey());
-                    if (!normalizedNumber.equals(value)) {
-                        value = normalizedNumber;
-                        normalizedNumbers++;
-                        structuredValue = true;
-                    }
+                String sign = mapper.writeValueAsString(next);
+                if (request.isRemoveDuplicates() && seen.contains(sign)) {
+                    duplicates++;
+                    issueBatch.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "DUPLICATE_ROW", null, null, null, row, "删除重复行"));
+                    issueCount++;
+                    saveIssueBatchIfNeeded(issueBatch);
+                    continue;
                 }
-                if (request.isNormalizeSeparators() && value != null && !structuredValue && ("auto".equals(fieldType) || "text".equals(fieldType))) {
-                    value = normalizeSeparators(value, request.getTargetSeparator());
+                seen.add(sign);
+                cleanRows++;
+                missingCells += countMissingCells(next);
+                if (fieldCount == 0) {
+                    fieldCount = next.keySet().size();
                 }
-                ReplacementResult replacementResult = applyReplacementRules(entry.getKey(), value, request.getReplacementRules());
-                value = replacementResult.value;
-                customReplacements += replacementResult.changed ? 1 : 0;
-                if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
-                    value = applyTextCase(value, request.getTextCase());
-                }
-                if (request.isFillBlank() && (value == null || value.trim().isEmpty())) {
-                    value = request.getFillValue();
-                    filled++;
-                }
-                next.put(entry.getKey(), value);
-                if (!Objects.equals(originalValue, value)) {
-                    issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "FIELD_CHANGED", entry.getKey(), originalValue, value, row, "字段清洗变更"));
-                }
+                DataRow entity = new DataRow();
+                entity.setFileId(tempFileId);
+                entity.setRowIndex(cleanRows);
+                entity.setRowJson(mapper.writeValueAsString(next));
+                cleanedBatch.add(entity);
+                saveCleanedBatchIfNeeded(cleanedBatch);
             }
-            String sign = mapper.writeValueAsString(next);
-            if (request.isRemoveDuplicates() && seen.contains(sign)) {
-                duplicates++;
-                issues.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "DUPLICATE_ROW", null, null, null, row, "删除重复行"));
-                continue;
-            }
-            seen.add(sign);
-            cleaned.add(next);
+            page++;
         }
+        saveCleanedBatch(cleanedBatch);
+        saveIssueBatch(issueBatch);
+        rowRepository.flush();
         rowRepository.deleteByFileId(fileId);
-        saveRows(file.getId(), cleaned);
-        file.setRowCount((long) cleaned.size());
-        file.setCleanedRows(cleaned.size());
+        rowRepository.updateFileId(tempFileId, fileId);
+        file.setRowCount((long) cleanRows);
+        file.setFieldCount(fieldCount);
+        file.setCleanedRows(cleanRows);
         file.setDuplicateRows(duplicates);
-        file.setMissingCells(countMissing(cleaned));
+        file.setMissingCells(missingCells);
         file.setStatus("清洗完成");
         fileRepository.save(file);
-        issueRepository.saveAll(issues);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -819,8 +848,9 @@ public class DataService {
         result.put("normalizedDates", normalizedDates);
         result.put("normalizedNumbers", normalizedNumbers);
         result.put("customReplacements", customReplacements);
-        result.put("issueCount", issues.size());
-        result.put("cleanRows", cleaned.size());
+        result.put("issueCount", issueCount);
+        result.put("cleanRows", cleanRows);
+        result.put("batchSize", CLEAN_BATCH_SIZE);
         result.put("rules", request);
         recordAudit("CLEAN_FILE", "FILE", fileId, "清洗文件：" + file.getFileName());
         return result;
@@ -1420,6 +1450,68 @@ public class DataService {
         return versionRepository.save(version);
     }
 
+    private DataFileVersion saveCurrentVersionForFile(DataFile file, String actionType) throws Exception {
+        DataFileVersion version = new DataFileVersion();
+        version.setFileId(file.getId());
+        version.setOwnerUsername(file.getOwnerUsername());
+        version.setVersionNo((int) versionRepository.countByFileIdAndOwnerUsername(file.getId(), file.getOwnerUsername()) + 1);
+        version.setActionType(actionType);
+        version.setRowCount(file.getRowCount());
+        version.setFieldCount(file.getFieldCount());
+        version.setMissingCells(file.getMissingCells());
+        version.setDuplicateRows(file.getDuplicateRows());
+        version.setCleanedRows(file.getCleanedRows());
+        version.setStatus(file.getStatus());
+        StringBuilder rowsJson = new StringBuilder();
+        rowsJson.append("[");
+        boolean first = true;
+        int page = 0;
+        while (true) {
+            Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(file.getId(), PageRequest.of(page, CLEAN_BATCH_SIZE));
+            if (rowPage.getContent().isEmpty()) {
+                break;
+            }
+            for (DataRow row : rowPage.getContent()) {
+                if (!first) {
+                    rowsJson.append(",");
+                }
+                rowsJson.append(row.getRowJson());
+                first = false;
+            }
+            page++;
+        }
+        rowsJson.append("]");
+        version.setRowsJson(rowsJson.toString());
+        version.setCreatedAt(LocalDateTime.now());
+        return versionRepository.save(version);
+    }
+
+    private void saveCleanedBatchIfNeeded(List<DataRow> rows) {
+        if (rows.size() >= CLEAN_BATCH_SIZE) {
+            saveCleanedBatch(rows);
+        }
+    }
+
+    private void saveCleanedBatch(List<DataRow> rows) {
+        if (!rows.isEmpty()) {
+            rowRepository.saveAll(rows);
+            rows.clear();
+        }
+    }
+
+    private void saveIssueBatchIfNeeded(List<CleanIssueRecord> issues) {
+        if (issues.size() >= ISSUE_BATCH_SIZE) {
+            saveIssueBatch(issues);
+        }
+    }
+
+    private void saveIssueBatch(List<CleanIssueRecord> issues) {
+        if (!issues.isEmpty()) {
+            issueRepository.saveAll(issues);
+            issues.clear();
+        }
+    }
+
     private Map<String, String> normalizeRenameMap(Map<String, String> renameFields) {
         Map<String, String> result = new LinkedHashMap<String, String>();
         if (renameFields == null) {
@@ -1630,10 +1722,16 @@ public class DataService {
     private int countMissing(List<Map<String, String>> rows) {
         int count = 0;
         for (Map<String, String> row : rows) {
-            for (String value : row.values()) {
-                if (value == null || value.trim().isEmpty()) {
-                    count++;
-                }
+            count += countMissingCells(row);
+        }
+        return count;
+    }
+
+    private int countMissingCells(Map<String, String> row) {
+        int count = 0;
+        for (String value : row.values()) {
+            if (value == null || value.trim().isEmpty()) {
+                count++;
             }
         }
         return count;
