@@ -55,8 +55,11 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload")) {
             return new RateRule("UPLOAD", 3, 60000);
         }
-        if ("POST".equalsIgnoreCase(method) && path.matches("/api/files/\\d+/clean")) {
+        if ("POST".equalsIgnoreCase(method) && path.matches("/api/files/\\d+/clean(/async)?")) {
             return new RateRule("CLEAN", 8, 60000);
+        }
+        if ("POST".equalsIgnoreCase(method) && path.contains("/export") && path.endsWith("/async")) {
+            return new RateRule("EXPORT", 12, 60000);
         }
         if ("DELETE".equalsIgnoreCase(method) && path.startsWith("/api/files")) {
             return new RateRule("DELETE_FILE", 10, 60000);

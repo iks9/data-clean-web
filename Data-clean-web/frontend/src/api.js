@@ -21,6 +21,9 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use((response) => {
   const body = response.data
+  if (response.config?.responseType === 'blob') {
+    return body
+  }
   if (body && body.code && body.code !== 200) {
     const err = new Error(body.message || '请求失败')
     err.errorCode = body.errorCode
@@ -57,6 +60,7 @@ export const api = {
   updateRow: (id, rowIndex, payload) => http.patch(`/files/${id}/rows/${rowIndex}`, payload),
   profile: (id) => http.get(`/files/${id}/profile`),
   clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
+  cleanAsync: (id, payload) => http.post(`/files/${id}/clean/async`, payload),
   cleanPreview: (id, payload, size = 20) => http.post(`/files/${id}/clean/preview`, payload, { params: { size } }),
   applyFieldOperations: (id, payload) => http.post(`/files/${id}/fields`, payload),
   fileVersions: (id) => http.get(`/files/${id}/versions`),
@@ -69,6 +73,12 @@ export const api = {
   deleteCleanRuleFlow: (id) => http.delete(`/clean/rule-flows/${id}`),
   analysis: (id, params) => http.get(`/files/${id}/analysis`, { params }),
   report: (id) => http.get(`/files/${id}/report`),
+  tasks: () => http.get('/tasks'),
+  task: (id) => http.get(`/tasks/${id}`),
+  taskDownload: (id) => http.get(`/tasks/${id}/download`, { responseType: 'blob' }),
+  taskDownloadUrl: (id) => `${API_BASE}/tasks/${id}/download`,
+  exportAsync: (id, format = 'csv') => http.post(`/files/${id}/export/async`, null, { params: { format } }),
+  batchExportAsync: (ids) => http.post('/files/export/batch/async', ids),
   exportUrl: (id) => `${API_BASE}/files/${id}/export`,
   exportExcelUrl: (id) => `${API_BASE}/files/${id}/export/excel`,
   batchExportUrl: (ids) => `${API_BASE}/files/export/batch?${ids.map(id => `ids=${encodeURIComponent(id)}`).join('&')}`,

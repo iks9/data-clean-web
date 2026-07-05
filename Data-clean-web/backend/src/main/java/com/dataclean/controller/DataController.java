@@ -6,10 +6,12 @@ import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.RowUpdateRequest;
+import com.dataclean.dto.TaskDownloadFile;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.service.DataService;
+import com.dataclean.service.TaskService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,9 +27,11 @@ import java.util.Map;
 @RequestMapping("/api")
 public class DataController {
     private final DataService dataService;
+    private final TaskService taskService;
 
-    public DataController(DataService dataService) {
+    public DataController(DataService dataService, TaskService taskService) {
         this.dataService = dataService;
+        this.taskService = taskService;
     }
 
     @GetMapping("/dashboard")
@@ -48,6 +52,25 @@ public class DataController {
     @GetMapping("/audit/logs")
     public ApiResponse<List<OperationLog>> operationLogs() {
         return ApiResponse.ok(dataService.listOperationLogs());
+    }
+
+    @GetMapping("/tasks")
+    public ApiResponse<List<Map<String, Object>>> tasks() {
+        return ApiResponse.ok(taskService.listTasks());
+    }
+
+    @GetMapping("/tasks/{id}")
+    public ApiResponse<Map<String, Object>> taskDetail(@PathVariable Long id) {
+        return ApiResponse.ok(taskService.getTask(id));
+    }
+
+    @GetMapping("/tasks/{id}/download")
+    public ResponseEntity<byte[]> downloadTaskResult(@PathVariable Long id) throws Exception {
+        TaskDownloadFile file = taskService.downloadTaskResult(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(file.getContentType()));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(file.getFileName(), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(file.getBytes());
     }
 
     @GetMapping("/clean/templates")
@@ -131,6 +154,11 @@ public class DataController {
         return ApiResponse.ok(dataService.clean(id, request));
     }
 
+    @PostMapping("/files/{id}/clean/async")
+    public ApiResponse<Map<String, Object>> cleanAsync(@PathVariable Long id, @RequestBody CleanRequest request) throws Exception {
+        return ApiResponse.ok(taskService.startCleanTask(id, request));
+    }
+
     @PostMapping("/files/{id}/clean/preview")
     public ApiResponse<Map<String, Object>> previewClean(@PathVariable Long id,
                                                          @RequestBody CleanRequest request,
@@ -195,6 +223,12 @@ public class DataController {
         return ResponseEntity.ok().headers(headers).body(bytes);
     }
 
+    @PostMapping("/files/{id}/export/async")
+    public ApiResponse<Map<String, Object>> exportAsync(@PathVariable Long id,
+                                                        @RequestParam(defaultValue = "csv") String format) throws Exception {
+        return ApiResponse.ok(taskService.startExportTask(id, format));
+    }
+
     @GetMapping("/files/{id}/export/excel")
     public ResponseEntity<byte[]> exportExcel(@PathVariable Long id) throws Exception {
         byte[] bytes = dataService.exportExcel(id);
@@ -211,6 +245,11 @@ public class DataController {
         headers.setContentType(new MediaType("application", "zip"));
         headers.setContentDisposition(ContentDisposition.attachment().filename("data_files_export.zip", StandardCharsets.UTF_8).build());
         return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+
+    @PostMapping("/files/export/batch/async")
+    public ApiResponse<Map<String, Object>> exportBatchAsync(@RequestBody List<Long> ids) throws Exception {
+        return ApiResponse.ok(taskService.startBatchExportTask(ids));
     }
 
     @GetMapping("/files/{id}/report/export")

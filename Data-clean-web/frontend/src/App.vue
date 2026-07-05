@@ -549,6 +549,43 @@
           </Panel>
         </template>
 
+        <template v-if="active === 'tasks'">
+          <Panel title="任务中心">
+            <div class="batch-toolbar">
+              <span>最近 {{ tasks.length }} 条后台任务</span>
+              <div>
+                <el-button plain :loading="taskLoading" @click="loadTasks">刷新任务</el-button>
+              </div>
+            </div>
+            <el-table :data="tasks" border class="data-table">
+              <el-table-column prop="title" label="任务名称" min-width="180" />
+              <el-table-column prop="taskType" label="类型" width="150" />
+              <el-table-column label="状态" width="120">
+                <template #default="{ row }">
+                  <el-tag :type="taskStatusType(row.status)" effect="light">{{ taskStatusText(row.status) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="进度" min-width="180">
+                <template #default="{ row }">
+                  <el-progress :percentage="row.progress || 0" :status="row.status === 'FAILED' ? 'exception' : (row.status === 'SUCCESS' ? 'success' : undefined)" />
+                </template>
+              </el-table-column>
+              <el-table-column prop="message" label="消息" min-width="220" show-overflow-tooltip />
+              <el-table-column label="创建时间" width="160">
+                <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+              </el-table-column>
+              <el-table-column label="完成时间" width="160">
+                <template #default="{ row }">{{ formatDateTime(row.finishedAt) }}</template>
+              </el-table-column>
+              <el-table-column fixed="right" label="操作" width="130">
+                <template #default="{ row }">
+                  <el-button link type="primary" :disabled="!row.downloadable" @click="downloadTask(row)">下载结果</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </Panel>
+        </template>
+
         <template v-if="active === 'system'">
           <div class="system-layout">
           <Panel title="系统概览">
@@ -713,6 +750,7 @@ const menus = [
   { key: 'analysis', label: '统计分析', icon: Histogram },
   { key: 'visual', label: '可视化图表', icon: PieChart },
   { key: 'report', label: '分析报告', icon: Document },
+  { key: 'tasks', label: '任务中心', icon: Document },
   { key: 'system', label: '系统管理', icon: Setting },
   { key: 'account', label: '账号管理', icon: User }
 ]
@@ -723,6 +761,7 @@ const authMode = ref('login')
 const authLoading = ref(false)
 const keyword = ref('')
 let searchTimer = null
+let taskTimer = null
 const dashboard = ref({})
 const files = ref([])
 const selectedFileRows = ref([])
@@ -753,6 +792,8 @@ const fileVersions = ref([])
 const selectedVersionId = ref(null)
 const report = ref({})
 const reportReady = ref(false)
+const tasks = ref([])
+const taskLoading = ref(false)
 const profile = ref({ fields: [] })
 const health = ref({})
 const maintenanceResult = ref(null)
@@ -841,6 +882,7 @@ const pageSubtitle = computed(() => {
     analysis: '选择字段和聚合方式，生成动态可视化图表',
     visual: '集中查看当前文件库的可视化图表概览',
     report: '汇总数据质量、清洗结果与分析建议',
+    tasks: '查看后台清洗和导出任务进度，下载已完成结果',
     system: '查看系统运行信息和基础配置',
     account: '维护账号资料、安全设置和权限信息'
   }
@@ -984,13 +1026,25 @@ async function completeAuth(user, nickname) {
   isLoggedIn.value = true
   await refreshAll()
   await loadHealth()
+  await loadTasks()
+  startTaskPolling()
 }
 
 function logout() {
   localStorage.removeItem('authToken')
   isLoggedIn.value = false
+  if (taskTimer) clearInterval(taskTimer)
+  taskTimer = null
+  tasks.value = []
   authForm.password = ''
   authForm.confirmPassword = ''
+}
+
+function startTaskPolling() {
+  if (taskTimer) clearInterval(taskTimer)
+  taskTimer = setInterval(() => {
+    if (isLoggedIn.value) loadTasks().catch(() => {})
+  }, 5000)
 }
 
 async function refreshAll() {
@@ -1020,6 +1074,49 @@ async function loadHealth() {
   }
 }
 
+async function loadTasks() {
+  if (!isLoggedIn.value) return
+  taskLoading.value = true
+  try {
+    tasks.value = await api.tasks()
+  } catch (e) {
+    ElMessage.error(e.message || '加载任务列表失败')
+  } finally {
+    taskLoading.value = false
+  }
+}
+
+function taskStatusText(status) {
+  if (status === 'SUCCESS') return '已完成'
+  if (status === 'FAILED') return '失败'
+  if (status === 'RUNNING') return '执行中'
+  return '等待中'
+}
+
+function taskStatusType(status) {
+  if (status === 'SUCCESS') return 'success'
+  if (status === 'FAILED') return 'danger'
+  if (status === 'RUNNING') return 'warning'
+  return 'info'
+}
+
+async function downloadTask(row) {
+  if (!row?.id || !row.downloadable) return
+  try {
+    const blob = await api.taskDownload(row.id)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = row.resultFileName || `task-${row.id}`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    ElMessage.error(e.message || '下载任务结果失败')
+  }
+}
+
 async function refreshSystem(showMessage = true) {
   await refreshAll()
   await loadHealth()
@@ -1044,6 +1141,7 @@ function switchPage(key) {
       renderVisualDashboardCharts()
     }
     if (key === 'report') reportReady.value = false
+    if (key === 'tasks') await loadTasks()
     if (key === 'system') await refreshSystem(false)
   })
 }
@@ -1162,12 +1260,13 @@ async function runClean() {
   }
   cleaning.value = true
   try {
-    cleanResult.value = await api.clean(selectedFileId.value, cleanRules)
-    ElMessage.success('清洗完成')
-    await refreshAll()
-    await handleFileSelect()
+    const task = await api.cleanAsync(selectedFileId.value, cleanRules)
+    cleanResult.value = {}
+    ElMessage.success(`清洗任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
   } catch (e) {
-    ElMessage.error(e.message || '清洗失败')
+    ElMessage.error(e.message || '提交清洗任务失败')
   } finally {
     cleaning.value = false
   }
@@ -1664,20 +1763,41 @@ function openReport(file) {
   reportReady.value = false
 }
 
-function exportFile(file) {
-  window.open(api.exportUrl(file.id), '_blank')
+async function exportFile(file) {
+  try {
+    const task = await api.exportAsync(file.id, 'csv')
+    ElMessage.success(`CSV 导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交导出任务失败')
+  }
 }
 
-function exportExcelFile(file) {
-  window.open(api.exportExcelUrl(file.id), '_blank')
+async function exportExcelFile(file) {
+  try {
+    const task = await api.exportAsync(file.id, 'excel')
+    ElMessage.success(`Excel 导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交 Excel 导出任务失败')
+  }
 }
 
-function exportSelected() {
+async function exportSelected() {
   if (!selectedFileId.value) {
     ElMessage.warning('请先选择文件')
     return
   }
-  window.open(api.exportUrl(selectedFileId.value), '_blank')
+  try {
+    const task = await api.exportAsync(selectedFileId.value, 'csv')
+    ElMessage.success(`明细导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交导出任务失败')
+  }
 }
 
 function handleFileSelection(rows) {
@@ -1693,24 +1813,36 @@ function selectedBatchIds() {
   return selectedFileRows.value.map(file => file.id).filter(Boolean)
 }
 
-function batchExportFiles() {
+async function batchExportFiles() {
   const ids = selectedBatchIds()
   if (!ids.length) {
     ElMessage.warning('请先勾选需要导出的文件')
     return
   }
-  window.open(api.batchExportUrl(ids), '_blank')
-  ElMessage.success(`正在导出 ${ids.length} 个文件`)
+  try {
+    const task = await api.batchExportAsync(ids)
+    ElMessage.success(`批量导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交批量导出任务失败')
+  }
 }
 
-function exportAllFiles() {
+async function exportAllFiles() {
   const ids = files.value.map(file => file.id).filter(Boolean)
   if (!ids.length) {
     ElMessage.warning('当前没有可导出的文件')
     return
   }
-  window.open(api.batchExportUrl(ids), '_blank')
-  ElMessage.success(`正在导出全部 ${ids.length} 个文件`)
+  try {
+    const task = await api.batchExportAsync(ids)
+    ElMessage.success(`全量导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交全量导出任务失败')
+  }
 }
 
 async function recalculateStats() {
@@ -1733,7 +1865,7 @@ async function recalculateStats() {
   }
 }
 
-function exportReport() {
+async function exportReport() {
   if (!selectedFileId.value) {
     ElMessage.warning('请先选择文件')
     return
@@ -1742,7 +1874,14 @@ function exportReport() {
     ElMessage.warning('请先生成报告')
     return
   }
-  window.open(api.reportExportUrl(selectedFileId.value), '_blank')
+  try {
+    const task = await api.exportAsync(selectedFileId.value, 'report')
+    ElMessage.success(`报告导出任务已提交：#${task.id}`)
+    active.value = 'tasks'
+    await loadTasks()
+  } catch (e) {
+    ElMessage.error(e.message || '提交报告导出任务失败')
+  }
 }
 
 async function batchDeleteFiles() {
@@ -2072,12 +2211,15 @@ onMounted(async () => {
   if (isLoggedIn.value) {
     await refreshAll()
     await loadHealth()
+    await loadTasks()
+    startTaskPolling()
   }
   window.addEventListener('resize', resizeCharts)
 })
 
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer)
+  if (taskTimer) clearInterval(taskTimer)
   window.removeEventListener('resize', resizeCharts)
   disposeCharts()
 })
