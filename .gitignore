@@ -36,6 +36,10 @@ hs_err_pid*
 *.err.log
 *.out.log
 
+# Local migrated upload/export artifacts
+Data-clean-test-data/uploaded-archive/
+Data-clean-test-data/export-results/
+
 # IDE and OS files
 .idea/
 .vscode/

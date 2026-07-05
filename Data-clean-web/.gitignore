@@ -10,6 +10,7 @@ backend/target/
 # Runtime uploads and logs
 uploads/
 backend/uploads/
+runtime/
 backend/runtime/
 *.pid
 *.log

@@ -5,11 +5,15 @@
 ## 项目结构
 
 ```text
-Data-clean-web
-├─ backend    Spring Boot 后端项目，建议用 IDEA 打开
-├─ frontend   Vue 3 前端项目，建议用 VSCode 打开
-└─ scripts    测试数据生成脚本
+Data-clean-web        项目代码目录，只放后端、前端、脚本和必要文档
+├─ backend           Spring Boot 后端项目，建议用 IDEA 打开
+├─ frontend          Vue 3 前端项目，建议用 VSCode 打开
+└─ scripts           项目辅助脚本，不存放测试上传文件
+
+Data-clean-test-data  测试数据目录，CSV/XLS/XLSX/TXT 样例统一放这里
 ```
+
+说明：`Data-clean-web/uploads`、`Data-clean-web/backend/uploads`、`Data-clean-web/runtime` 均为本地运行产物目录，已加入忽略规则；测试文件请从 `Data-clean-test-data` 手动上传到前台，不夹带在代码目录中。
 
 ## 技术栈
 
@@ -86,7 +90,7 @@ http://localhost:5173
 已生成测试数据目录：
 
 ```text
-C:\Users\MI\Desktop\Data-clean-test-data
+C:\Users\MI\Desktop\ws\Data-clean-test-data
 ```
 
 测试数据包含 12 个文件，覆盖销售、学生成绩、员工考勤、库存、物流、医疗预约、问卷、财务、设备传感器、电商评论、课程选课、餐饮订单等多类业务场景。
