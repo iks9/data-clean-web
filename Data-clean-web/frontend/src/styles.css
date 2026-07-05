@@ -468,6 +468,14 @@ body {
   font-size: 13px;
 }
 
+.rule-group-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .clean-option-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1395,6 +1403,10 @@ body {
   .replacement-rule-header {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .rule-group-title-actions {
+    justify-content: flex-start;
   }
 
   .account-profile-panel {

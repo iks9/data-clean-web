@@ -342,11 +342,13 @@
                 <div class="rule-group-title">
                   <div>
                     <h4>字段字符拼接</h4>
-                    <span>给指定字段批量添加前缀/后缀，适合生成 SQL 单引号、括号、逗号等格式</span>
+                    <span>给指定字段批量添加前缀/后缀，适合业务编码、括号包裹、固定分隔符等格式</span>
                   </div>
-                  <el-button plain type="primary" @click="addConcatRule">添加拼接规则</el-button>
+                  <div class="rule-group-title-actions">
+                    <el-button plain type="primary" @click="addConcatRule">添加拼接规则</el-button>
+                  </div>
                 </div>
-                <div class="concat-helper">示例：前缀填写 '，后缀填写 ', 可把 A001 处理为 'A001',</div>
+                <div class="concat-helper">示例：前缀填写 SKU-，后缀填写 -OK，可把 A001 处理为 SKU-A001-OK</div>
                 <div class="replacement-rule-list">
                   <div v-if="!cleanRules.concatRules.length" class="empty-rule-tip">
                     暂未配置拼接规则
@@ -1201,6 +1203,21 @@ async function loadTasks() {
   }
 }
 
+async function waitForTaskFinish(taskId, maxAttempts = 30, interval = 800) {
+  for (let i = 0; i < maxAttempts; i++) {
+    const task = await api.task(taskId)
+    if (task?.status === 'SUCCESS' || task?.status === 'FAILED') {
+      return task
+    }
+    await sleep(interval)
+  }
+  return null
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
 function taskStatusText(status) {
   if (status === 'SUCCESS') return '已完成'
   if (status === 'FAILED') return '失败'
@@ -1492,9 +1509,25 @@ async function runClean() {
   try {
     const task = await api.cleanAsync(selectedFileId.value, cleanRules)
     cleanResult.value = {}
-    ElMessage.success(`清洗任务已提交：#${task.id}`)
-    active.value = 'tasks'
+    ElMessage.success(`清洗任务已提交：#${task.id}，正在等待后台完成`)
+    const finishedTask = await waitForTaskFinish(task.id, 30, 800)
     await loadTasks()
+    if (!finishedTask) {
+      ElMessage.info('清洗任务仍在后台执行，可在任务中心查看进度')
+      active.value = 'tasks'
+      return
+    }
+    if (finishedTask.status === 'FAILED') {
+      ElMessage.error(finishedTask.message || '清洗任务失败')
+      active.value = 'tasks'
+      return
+    }
+    cleanResult.value = finishedTask.result || {}
+    await loadPreview()
+    await loadProfile()
+    await loadFileVersions()
+    await refreshAll()
+    ElMessage.success('清洗完成，当前文件数据已刷新')
   } catch (e) {
     ElMessage.error(e.message || '提交清洗任务失败')
   } finally {

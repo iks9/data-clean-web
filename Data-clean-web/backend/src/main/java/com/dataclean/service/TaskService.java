@@ -120,6 +120,7 @@ public class TaskService {
         item.put("message", task.getMessage());
         item.put("resultFileName", task.getResultFileName());
         item.put("resultContentType", task.getResultContentType());
+        item.put("result", parseTaskResult(task.getResultJson()));
         item.put("createdAt", task.getCreatedAt());
         item.put("startedAt", task.getStartedAt());
         item.put("finishedAt", task.getFinishedAt());
@@ -128,6 +129,17 @@ public class TaskService {
         item.put("downloadable", downloadable);
         item.put("downloadHint", downloadHint(task, hasResultPath, downloadable));
         return item;
+    }
+
+    private Object parseTaskResult(String resultJson) {
+        if (isBlank(resultJson)) {
+            return null;
+        }
+        try {
+            return mapper.readValue(resultJson, Object.class);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private String downloadHint(TaskRecord task, boolean hasResultPath, boolean downloadable) {
