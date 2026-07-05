@@ -436,7 +436,94 @@ body {
 
 .replacement-rule-list {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+}
+
+.rule-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.rule-group-title h4 {
+  margin: 0;
+}
+
+.rule-group-title span {
+  display: block;
+  margin-top: 4px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.clean-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.clean-option-field,
+.replacement-rule-fields label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.clean-option-field > span,
+.replacement-rule-fields label > span {
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.clean-option-field em {
+  color: #98a2b3;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.empty-rule-tip {
+  padding: 14px;
+  color: #98a2b3;
+  background: #f8fbff;
+  border: 1px dashed #d9e2ef;
+  border-radius: 8px;
+}
+
+.replacement-rule-card {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e4eaf3;
+  border-radius: 8px;
+}
+
+.replacement-rule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.replacement-rule-header b {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.replacement-rule-header > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.replacement-rule-fields {
+  display: grid;
+  grid-template-columns: minmax(150px, .8fr) minmax(180px, 1fr) minmax(160px, .9fr);
+  gap: 12px;
 }
 
 .rename-rule-list {
@@ -478,13 +565,6 @@ body {
   color: #475467;
   font-size: 13px;
   white-space: nowrap;
-}
-
-.replacement-rule-row {
-  display: grid;
-  grid-template-columns: minmax(130px, .8fr) minmax(150px, 1fr) minmax(120px, .8fr) auto auto;
-  gap: 8px;
-  align-items: center;
 }
 
 .clean-preview-summary {
@@ -1221,12 +1301,19 @@ body {
   .version-toolbar,
   .analysis-snapshot-bar,
   .rename-rule-row,
-  .replacement-rule-row,
+  .clean-option-grid,
+  .replacement-rule-fields,
   .two-column,
   .clean-layout,
   .system-two-column,
   .account-layout {
     grid-template-columns: 1fr;
+  }
+
+  .rule-group-title,
+  .replacement-rule-header {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .account-profile-panel {

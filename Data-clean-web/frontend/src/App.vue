@@ -294,17 +294,25 @@
                 <el-checkbox v-model="cleanRules.normalizeSeparators">多分隔符统一</el-checkbox>
                 <el-checkbox v-model="cleanRules.maskSensitive">敏感数据脱敏</el-checkbox>
               </div>
-              <div class="inline-form">
-                <el-select v-model="cleanRules.textCase" placeholder="英文大小写">
-                  <el-option label="保持原样" value="none" />
-                  <el-option label="统一大写" value="upper" />
-                  <el-option label="统一小写" value="lower" />
-                </el-select>
-                <el-select v-model="cleanRules.targetSeparator" placeholder="统一分隔符">
-                  <el-option label="英文逗号 ," value="," />
-                  <el-option label="斜杠 /" value="/" />
-                  <el-option label="空格" value=" " />
-                </el-select>
+              <div class="clean-option-grid">
+                <label class="clean-option-field">
+                  <span>英文大小写处理</span>
+                  <el-select v-model="cleanRules.textCase" placeholder="选择英文大小写处理方式">
+                    <el-option label="不调整英文大小写" value="none" />
+                    <el-option label="统一转换为大写" value="upper" />
+                    <el-option label="统一转换为小写" value="lower" />
+                  </el-select>
+                  <em>仅影响英文字母内容</em>
+                </label>
+                <label class="clean-option-field">
+                  <span>多值分隔符统一</span>
+                  <el-select v-model="cleanRules.targetSeparator" placeholder="选择统一后的分隔符">
+                    <el-option label="统一为英文逗号（,）" value="," />
+                    <el-option label="统一为斜杠（/）" value="/" />
+                    <el-option label="统一为空格" value=" " />
+                  </el-select>
+                  <em>把 | / ; 等多种分隔符统一为指定符号</em>
+                </label>
               </div>
               <div class="rule-group">
                 <h4>缺失值处理</h4>
@@ -330,20 +338,44 @@
                   <el-button plain type="primary" @click="runFieldOperations">执行字段操作</el-button>
                 </div>
               </div>
-              <div class="rule-group">
-                <h4>自定义替换</h4>
+              <div class="rule-group replacement-group">
+                <div class="rule-group-title">
+                  <div>
+                    <h4>自定义替换</h4>
+                    <span>按字段配置正则替换，适合批量清理固定格式问题</span>
+                  </div>
+                  <el-button plain type="primary" @click="addReplacementRule">添加替换规则</el-button>
+                </div>
                 <div class="replacement-rule-list">
-                  <div v-for="(rule, index) in cleanRules.replacementRules" :key="index" class="replacement-rule-row">
-                    <el-select v-model="rule.fieldName" clearable placeholder="字段：空为全部">
-                      <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
-                    </el-select>
-                    <el-input v-model="rule.pattern" placeholder="正则，例如：\\s+" />
-                    <el-input v-model="rule.replacement" placeholder="替换为" />
-                    <el-switch v-model="rule.enabled" />
-                    <el-button link type="danger" @click="removeReplacementRule(index)">删除</el-button>
+                  <div v-if="!cleanRules.replacementRules.length" class="empty-rule-tip">
+                    暂未配置替换规则
+                  </div>
+                  <div v-for="(rule, index) in cleanRules.replacementRules" :key="index" class="replacement-rule-card">
+                    <div class="replacement-rule-header">
+                      <b>替换规则 {{ index + 1 }}</b>
+                      <div>
+                        <el-switch v-model="rule.enabled" active-text="启用" inactive-text="停用" />
+                        <el-button link type="danger" @click="removeReplacementRule(index)">删除</el-button>
+                      </div>
+                    </div>
+                    <div class="replacement-rule-fields">
+                      <label>
+                        <span>作用字段</span>
+                        <el-select v-model="rule.fieldName" clearable placeholder="不选则作用于全部字段">
+                          <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                        </el-select>
+                      </label>
+                      <label>
+                        <span>匹配正则</span>
+                        <el-input v-model="rule.pattern" placeholder="例如：\\s+ 表示连续空格" />
+                      </label>
+                      <label>
+                        <span>替换内容</span>
+                        <el-input v-model="rule.replacement" placeholder="留空表示替换为空" />
+                      </label>
+                    </div>
                   </div>
                 </div>
-                <el-button plain @click="addReplacementRule">添加替换规则</el-button>
               </div>
               <div class="form-row clean-actions">
                 <el-button plain :loading="cleanPreviewing" @click="previewCleanRules">预览规则效果</el-button>
