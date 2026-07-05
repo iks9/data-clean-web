@@ -29,7 +29,7 @@ Data-clean-web
 - 数据预览：支持分页查看，适合较大文件手动检查。
 - 数据探查：字段质量画像对大文件自动采用前 5000 行样本计算，避免百万行文件全量画像卡顿。
 - 数据清洗：支持空格处理、不可见字符清理、全角转半角、日期标准化、数字/金额标准化、多分隔符统一、缺失值填充、重复行删除，并可保存/复用清洗规则模板、导出清洗问题记录。
-- 统计分析：支持自选维度、指标、聚合方式，生成柱状图、折线图、饼图。
+- 统计分析：支持自选维度、指标、聚合方式，生成柱状图、折线图、饼图，并自动保存分析快照供复用。
 - 可视化图表：集中展示当前文件库的数据质量、类型占比、数据趋势和字段统计。
 - 分析报告：手动生成数据质量报告，支持 Word 报告、CSV 明细导出和 Excel 明细导出。
 - 系统管理：展示服务健康、数据库状态、上传目录、JVM 内存、磁盘空间、运行时长、系统配置和维护操作。
@@ -129,6 +129,7 @@ GET    /api/clean/templates
 POST   /api/clean/templates
 DELETE /api/clean/templates/{id}
 GET    /api/files/{id}/analysis
+GET    /api/files/{id}/analysis/snapshots
 GET    /api/files/{id}/report
 GET    /api/files/{id}/export
 GET    /api/files/{id}/export/excel

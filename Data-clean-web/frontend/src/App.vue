@@ -155,7 +155,7 @@
             </div>
             <template v-else>
             <div class="toolbar-line">
-              <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleAnalysisFileSelect" />
               <div class="toolbar-actions">
                 <el-select v-model="pageSize" class="page-size-select" @change="loadPreview">
                   <el-option :value="10" label="10 条/页" />
@@ -314,6 +314,17 @@
               </div>
               <template v-else>
               <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
+              <div class="analysis-snapshot-bar">
+                <el-select v-model="selectedAnalysisSnapshotId" clearable placeholder="选择历史分析">
+                  <el-option
+                    v-for="snapshot in analysisSnapshots"
+                    :key="snapshot.id"
+                    :label="`${snapshot.dimension} / ${snapshot.aggregate} / ${formatDateTime(snapshot.createdAt)}`"
+                    :value="snapshot.id"
+                  />
+                </el-select>
+                <el-button plain :disabled="!selectedAnalysisSnapshotId" @click="applyAnalysisSnapshot">加载快照</el-button>
+              </div>
               <el-form label-position="top">
                 <el-form-item label="维度字段">
                   <el-select v-model="analysisForm.dimension" placeholder="选择分类/日期字段">
@@ -671,6 +682,8 @@ const health = ref({})
 const maintenanceResult = ref(null)
 const chartType = ref('bar')
 const analysisResult = ref({})
+const analysisSnapshots = ref([])
+const selectedAnalysisSnapshotId = ref(null)
 const authForm = reactive({
   username: localStorage.getItem('lastUsername') || 'admin',
   nickname: '',
@@ -829,6 +842,11 @@ function formatDuration(seconds) {
   return `${minutes} 分钟`
 }
 
+function formatDateTime(value) {
+  if (!value) return '-'
+  return String(value).replace('T', ' ').slice(0, 16)
+}
+
 async function submitLogin() {
   if (!authForm.username || !authForm.password) {
     ElMessage.warning('请输入账号和密码')
@@ -931,6 +949,7 @@ function switchPage(key) {
     if (key === 'clean') await loadCleanTemplates()
     if (key === 'analysis') {
       await handleFileSelect()
+      await loadAnalysisSnapshots()
       await loadAnalysis()
     }
     if (key === 'visual') {
@@ -1006,6 +1025,11 @@ async function handleFileSelect() {
   await loadProfile()
   await loadFileVersions()
   applyAnalysisDefaults()
+}
+
+async function handleAnalysisFileSelect() {
+  await handleFileSelect()
+  await loadAnalysisSnapshots()
 }
 
 async function runClean() {
@@ -1148,6 +1172,35 @@ async function loadAnalysis() {
   analysisResult.value = normalizeAnalysisData(data)
   await nextTick()
   renderAnalysisChart(analysisResult.value.labels || [], analysisResult.value.values || [])
+  await loadAnalysisSnapshots()
+}
+
+async function loadAnalysisSnapshots() {
+  if (!selectedFileId.value) {
+    analysisSnapshots.value = []
+    selectedAnalysisSnapshotId.value = null
+    return
+  }
+  try {
+    analysisSnapshots.value = await api.analysisSnapshots(selectedFileId.value)
+    if (selectedAnalysisSnapshotId.value && !analysisSnapshots.value.some(item => item.id === selectedAnalysisSnapshotId.value)) {
+      selectedAnalysisSnapshotId.value = null
+    }
+  } catch (e) {
+    analysisSnapshots.value = []
+  }
+}
+
+async function applyAnalysisSnapshot() {
+  const snapshot = analysisSnapshots.value.find(item => item.id === selectedAnalysisSnapshotId.value)
+  if (!snapshot) return
+  analysisForm.dimension = snapshot.dimension || analysisForm.dimension
+  analysisForm.measure = snapshot.measure || analysisForm.measure
+  analysisForm.aggregate = snapshot.aggregate || analysisForm.aggregate
+  analysisResult.value = normalizeAnalysisData(snapshot)
+  await nextTick()
+  renderAnalysisChart(analysisResult.value.labels || [], analysisResult.value.values || [])
+  ElMessage.success('分析快照已加载')
 }
 
 function normalizeAnalysisData(data) {

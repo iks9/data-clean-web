@@ -138,6 +138,11 @@ public class DataController {
         return ApiResponse.ok(dataService.analysis(id, dimension, measure, aggregate, limit));
     }
 
+    @GetMapping("/files/{id}/analysis/snapshots")
+    public ApiResponse<List<Map<String, Object>>> analysisSnapshots(@PathVariable Long id) throws Exception {
+        return ApiResponse.ok(dataService.listAnalysisSnapshots(id));
+    }
+
     @GetMapping("/files/{id}/report")
     public ApiResponse<Map<String, Object>> report(@PathVariable Long id) throws Exception {
         return ApiResponse.ok(dataService.report(id));
