@@ -180,6 +180,9 @@
             </template>
           </Panel>
           <Panel v-if="selectedFileId" title="字段质量画像" class="wide-panel">
+            <div v-if="profile.sampled" class="profile-sample-tip">
+              当前画像基于前 {{ profile.sampleRows }} / {{ profile.rowCount }} 行样本计算，适合大文件快速探查。
+            </div>
             <el-table :data="profile.fields" border class="data-table">
               <el-table-column prop="name" label="字段名" min-width="140" />
               <el-table-column prop="type" label="推断类型" width="100" />
@@ -288,6 +291,9 @@
             </el-table>
           </Panel>
           <Panel v-if="selectedFileId" title="字段质量变化" class="wide-panel">
+            <div v-if="profile.sampled" class="profile-sample-tip">
+              当前画像基于前 {{ profile.sampleRows }} / {{ profile.rowCount }} 行样本计算，适合大文件快速探查。
+            </div>
             <el-table :data="profile.fields" border class="data-table">
               <el-table-column prop="name" label="字段名" min-width="140" />
               <el-table-column prop="type" label="推断类型" width="100" />

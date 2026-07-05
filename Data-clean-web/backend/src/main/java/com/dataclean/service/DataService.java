@@ -64,6 +64,7 @@ import javax.crypto.spec.PBEKeySpec;
 @Service
 public class DataService {
     private static final Logger log = LoggerFactory.getLogger(DataService.class);
+    private static final int PROFILE_SAMPLE_LIMIT = 5000;
     private final DataFileRepository fileRepository;
     private final DataFileVersionRepository versionRepository;
     private final DataRowRepository rowRepository;
@@ -853,7 +854,8 @@ public class DataService {
 
     public Map<String, Object> profile(Long fileId) throws Exception {
         DataFile file = ownedFile(fileId);
-        List<Map<String, String>> rows = rowsOf(fileId);
+        long totalRows = Math.max(safeLong(file.getRowCount()), rowRepository.countByFileId(fileId));
+        List<Map<String, String>> rows = rowsOfSample(fileId, PROFILE_SAMPLE_LIMIT);
         List<String> headers = headersFor(fileId, rows);
         List<Map<String, Object>> fields = new ArrayList<Map<String, Object>>();
         for (String header : headers) {
@@ -893,7 +895,10 @@ public class DataService {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
         result.put("fields", fields);
-        result.put("rowCount", rows.size());
+        result.put("rowCount", totalRows);
+        result.put("sampleRows", rows.size());
+        result.put("sampleLimit", PROFILE_SAMPLE_LIMIT);
+        result.put("sampled", totalRows > rows.size());
         result.put("fieldCount", headers.size());
         result.put("missingCells", countMissing(rows));
         result.put("duplicateRows", countDuplicates(rows));
@@ -1142,6 +1147,15 @@ public class DataService {
     private List<Map<String, String>> rowsOf(Long fileId) throws Exception {
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
         for (DataRow row : rowRepository.findByFileIdOrderByRowIndexAsc(fileId)) {
+            rows.add(jsonToMap(row.getRowJson()));
+        }
+        return rows;
+    }
+
+    private List<Map<String, String>> rowsOfSample(Long fileId, int limit) throws Exception {
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        Page<DataRow> page = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(0, Math.max(1, limit)));
+        for (DataRow row : page.getContent()) {
             rows.add(jsonToMap(row.getRowJson()));
         }
         return rows;

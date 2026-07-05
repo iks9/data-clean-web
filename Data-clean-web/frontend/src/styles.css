@@ -377,6 +377,16 @@ body {
   white-space: nowrap;
 }
 
+.profile-sample-tip {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  color: #475467;
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
 .two-column {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(360px, .85fr);
