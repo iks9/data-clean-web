@@ -439,6 +439,16 @@ body {
   gap: 12px;
 }
 
+.replacement-group {
+  grid-template-columns: 1fr;
+}
+
+.replacement-group .rule-group-title,
+.replacement-group .replacement-rule-list {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 .rule-group-title {
   display: flex;
   align-items: center;
@@ -496,6 +506,7 @@ body {
 .replacement-rule-card {
   display: grid;
   gap: 12px;
+  min-width: 0;
   padding: 12px;
   background: #fff;
   border: 1px solid #e4eaf3;
@@ -522,8 +533,9 @@ body {
 
 .replacement-rule-fields {
   display: grid;
-  grid-template-columns: minmax(150px, .8fr) minmax(180px, 1fr) minmax(160px, .9fr);
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) minmax(0, .9fr);
   gap: 12px;
+  min-width: 0;
 }
 
 .rename-rule-list {
