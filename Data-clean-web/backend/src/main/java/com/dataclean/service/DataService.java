@@ -628,7 +628,14 @@ public class DataService {
     }
 
     public Map<String, Object> preview(Long fileId, int page, int size) throws Exception {
+        return preview(fileId, page, size, null, null, null, null);
+    }
+
+    public Map<String, Object> preview(Long fileId, int page, int size, String filterField, String filterOperator, String filterValue, String filterValue2) throws Exception {
         DataFile file = ownedFile(fileId);
+        if (hasPreviewFilter(filterField, filterOperator, filterValue, filterValue2)) {
+            return filteredPreview(file, page, size, filterField, filterOperator, filterValue, filterValue2);
+        }
         Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(Math.max(page - 1, 0), size));
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
         List<Integer> rowIndexes = new ArrayList<Integer>();
@@ -647,6 +654,48 @@ public class DataService {
         data.put("page", page);
         data.put("size", size);
         recordAudit("PREVIEW_FILE", "FILE", fileId, "预览文件：" + file.getFileName());
+        return data;
+    }
+
+    private Map<String, Object> filteredPreview(DataFile file, int page, int size, String filterField, String filterOperator, String filterValue, String filterValue2) throws Exception {
+        int currentPage = Math.max(page, 1);
+        int pageSize = Math.max(1, Math.min(size <= 0 ? 10 : size, 200));
+        int from = (currentPage - 1) * pageSize;
+        int to = from + pageSize;
+        List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        int matched = 0;
+        int scanPage = 0;
+        while (true) {
+            Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(file.getId(), PageRequest.of(scanPage, CLEAN_BATCH_SIZE));
+            if (rowPage.getContent().isEmpty()) {
+                break;
+            }
+            for (DataRow dbRow : rowPage.getContent()) {
+                Map<String, String> row = jsonToMap(dbRow.getRowJson());
+                if (!matchesPreviewFilter(row, filterField, filterOperator, filterValue, filterValue2)) {
+                    continue;
+                }
+                if (matched >= from && matched < to) {
+                    row.put("__rowIndex", String.valueOf(dbRow.getRowIndex()));
+                    rows.add(row);
+                }
+                matched++;
+            }
+            scanPage++;
+        }
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("file", file);
+        data.put("headers", headersFor(file.getId(), rows));
+        data.put("rows", rows);
+        data.put("total", matched);
+        data.put("page", currentPage);
+        data.put("size", pageSize);
+        data.put("filtered", true);
+        data.put("filterField", safeTrim(filterField));
+        data.put("filterOperator", safeTrim(filterOperator));
+        data.put("filterValue", filterValue);
+        data.put("filterValue2", filterValue2);
+        recordAudit("PREVIEW_FILTER_FILE", "FILE", file.getId(), "筛选预览文件：" + file.getFileName() + "，匹配行数：" + matched);
         return data;
     }
 
@@ -1573,6 +1622,82 @@ public class DataService {
             candidate = fieldName + "_" + index;
         }
         return candidate;
+    }
+
+    private boolean hasPreviewFilter(String field, String operator, String value, String value2) {
+        String op = safeTrim(operator);
+        if (safeTrim(field).isEmpty() || op.isEmpty()) {
+            return false;
+        }
+        if ("blank".equals(op) || "notBlank".equals(op)) {
+            return true;
+        }
+        if ("between".equals(op)) {
+            return !safeTrim(value).isEmpty() || !safeTrim(value2).isEmpty();
+        }
+        return !safeTrim(value).isEmpty();
+    }
+
+    private boolean matchesPreviewFilter(Map<String, String> row, String field, String operator, String value, String value2) {
+        String fieldName = safeTrim(field);
+        String op = safeTrim(operator);
+        String actual = row.get(fieldName);
+        String actualText = actual == null ? "" : actual.trim();
+        String expected = safeTrim(value);
+        String expected2 = safeTrim(value2);
+        if ("blank".equals(op)) {
+            return actualText.isEmpty();
+        }
+        if ("notBlank".equals(op)) {
+            return !actualText.isEmpty();
+        }
+        if ("equals".equals(op)) {
+            return actualText.equals(expected);
+        }
+        if ("notEquals".equals(op)) {
+            return !actualText.equals(expected);
+        }
+        if ("startsWith".equals(op)) {
+            return actualText.startsWith(expected);
+        }
+        if ("endsWith".equals(op)) {
+            return actualText.endsWith(expected);
+        }
+        if ("gt".equals(op) || "gte".equals(op) || "lt".equals(op) || "lte".equals(op) || "between".equals(op)) {
+            return matchesNumberFilter(actualText, op, expected, expected2);
+        }
+        return actualText.toLowerCase(Locale.ROOT).contains(expected.toLowerCase(Locale.ROOT));
+    }
+
+    private boolean matchesNumberFilter(String actual, String operator, String value, String value2) {
+        try {
+            BigDecimal actualNumber = new BigDecimal(actual.replace(",", ""));
+            if ("between".equals(operator)) {
+                boolean lowerOk = value == null || value.trim().isEmpty() || actualNumber.compareTo(new BigDecimal(value.replace(",", ""))) >= 0;
+                boolean upperOk = value2 == null || value2.trim().isEmpty() || actualNumber.compareTo(new BigDecimal(value2.replace(",", ""))) <= 0;
+                return lowerOk && upperOk;
+            }
+            BigDecimal expected = new BigDecimal(value.replace(",", ""));
+            if ("gt".equals(operator)) {
+                return actualNumber.compareTo(expected) > 0;
+            }
+            if ("gte".equals(operator)) {
+                return actualNumber.compareTo(expected) >= 0;
+            }
+            if ("lt".equals(operator)) {
+                return actualNumber.compareTo(expected) < 0;
+            }
+            if ("lte".equals(operator)) {
+                return actualNumber.compareTo(expected) <= 0;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String safeTrim(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private List<Long> normalizeIds(List<Long> fileIds) {

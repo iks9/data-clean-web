@@ -171,6 +171,30 @@
               <div><span>字段数</span><b>{{ selectedFile.fieldCount }}</b></div>
               <div><span>缺失单元格</span><b>{{ selectedFile.missingCells }}</b></div>
             </div>
+            <div class="preview-filter-bar">
+              <el-select v-model="previewFilter.filterField" clearable placeholder="筛选字段">
+                <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+              </el-select>
+              <el-select v-model="previewFilter.filterOperator" placeholder="条件">
+                <el-option label="包含" value="contains" />
+                <el-option label="等于" value="equals" />
+                <el-option label="不等于" value="notEquals" />
+                <el-option label="开头为" value="startsWith" />
+                <el-option label="结尾为" value="endsWith" />
+                <el-option label="为空" value="blank" />
+                <el-option label="非空" value="notBlank" />
+                <el-option label="大于" value="gt" />
+                <el-option label="大于等于" value="gte" />
+                <el-option label="小于" value="lt" />
+                <el-option label="小于等于" value="lte" />
+                <el-option label="数值区间" value="between" />
+              </el-select>
+              <el-input v-if="!['blank', 'notBlank'].includes(previewFilter.filterOperator)" v-model="previewFilter.filterValue" clearable placeholder="筛选值" />
+              <el-input v-if="previewFilter.filterOperator === 'between'" v-model="previewFilter.filterValue2" clearable placeholder="最大值" />
+              <el-button type="primary" plain @click="applyPreviewFilter">应用筛选</el-button>
+              <el-button plain @click="clearPreviewFilter">清空</el-button>
+              <span v-if="preview.filtered" class="filter-result">匹配 {{ preview.total || 0 }} 行</span>
+            </div>
             <el-table :data="preview.rows" border height="480" class="data-table">
               <el-table-column fixed="left" label="操作" width="150">
                 <template #default="{ row }">
@@ -770,6 +794,12 @@ const selectedFileId = ref(null)
 const preview = ref({ headers: [], rows: [], total: 0 })
 const previewPage = ref(1)
 const pageSize = ref(10)
+const previewFilter = reactive({
+  filterField: '',
+  filterOperator: 'contains',
+  filterValue: '',
+  filterValue2: ''
+})
 const editingRowIndex = ref(null)
 const editingRowData = reactive({})
 const savingRow = ref(false)
@@ -1187,9 +1217,40 @@ async function loadPreview() {
     return
   }
   cancelEditRow()
-  preview.value = await api.preview(selectedFileId.value, previewPage.value, pageSize.value)
+  preview.value = await api.preview(selectedFileId.value, previewPage.value, pageSize.value, previewFilterParams())
   if (!analysisForm.dimension && preview.value.headers?.length) analysisForm.dimension = preview.value.headers[0]
   if (!analysisForm.measure && preview.value.headers?.length) analysisForm.measure = preview.value.headers[0]
+}
+
+function previewFilterParams() {
+  const params = {}
+  if (previewFilter.filterField) params.filterField = previewFilter.filterField
+  if (previewFilter.filterOperator) params.filterOperator = previewFilter.filterOperator
+  if (previewFilter.filterValue) params.filterValue = previewFilter.filterValue
+  if (previewFilter.filterValue2) params.filterValue2 = previewFilter.filterValue2
+  return params
+}
+
+async function applyPreviewFilter() {
+  if (!previewFilter.filterField) {
+    ElMessage.warning('请选择筛选字段')
+    return
+  }
+  if (!['blank', 'notBlank'].includes(previewFilter.filterOperator) && !String(previewFilter.filterValue || '').trim()) {
+    ElMessage.warning('请输入筛选值')
+    return
+  }
+  previewPage.value = 1
+  await loadPreview()
+}
+
+async function clearPreviewFilter() {
+  previewFilter.filterField = ''
+  previewFilter.filterOperator = 'contains'
+  previewFilter.filterValue = ''
+  previewFilter.filterValue2 = ''
+  previewPage.value = 1
+  await loadPreview()
 }
 
 function startEditRow(row) {

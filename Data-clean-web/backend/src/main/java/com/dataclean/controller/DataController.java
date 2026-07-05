@@ -133,8 +133,12 @@ public class DataController {
     @GetMapping("/files/{id}/preview")
     public ApiResponse<Map<String, Object>> preview(@PathVariable Long id,
                                                     @RequestParam(defaultValue = "1") int page,
-                                                    @RequestParam(defaultValue = "10") int size) throws Exception {
-        return ApiResponse.ok(dataService.preview(id, page, size));
+                                                    @RequestParam(defaultValue = "10") int size,
+                                                    @RequestParam(required = false) String filterField,
+                                                    @RequestParam(required = false) String filterOperator,
+                                                    @RequestParam(required = false) String filterValue,
+                                                    @RequestParam(required = false) String filterValue2) throws Exception {
+        return ApiResponse.ok(dataService.preview(id, page, size, filterField, filterOperator, filterValue, filterValue2));
     }
 
     @PatchMapping("/files/{id}/rows/{rowIndex}")

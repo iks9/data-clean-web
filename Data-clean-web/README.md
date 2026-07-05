@@ -120,6 +120,7 @@ GET    /api/dashboard
 GET    /api/files?keyword=关键词
 POST   /api/files/upload    multipart: file，可选 businessCategory/businessSource/tags
 GET    /api/files/{id}/preview
+GET    /api/files/{id}/preview?filterField=字段&filterOperator=contains&filterValue=关键字
 PATCH  /api/files/{id}/rows/{rowIndex}
 POST   /api/files/{id}/clean
 POST   /api/files/{id}/clean/async
@@ -176,6 +177,7 @@ POST   /api/system/recalculate
 - 统计同步：保存单行修改后自动重算行数、字段数、缺失单元格、重复行等文件质量指标。
 - 异步任务中心：清洗、CSV/Excel/Word 报告导出和批量 ZIP 导出支持后台任务执行，任务中心可查看进度并下载结果。
 - 分批清洗：清洗流程按 `DataRow` 分页读取、批量写入临时行并最终替换正式行，降低大文件清洗时的内存占用。
+- 数据内容筛选：数据预览支持按字段条件筛选，包含文本匹配、空值判断、数值比较和数值区间。
 
 ## 项目亮点
 

@@ -463,6 +463,20 @@ body {
   min-width: 0;
 }
 
+.preview-filter-bar {
+  display: grid;
+  grid-template-columns: minmax(150px, .9fr) minmax(120px, .7fr) minmax(150px, 1fr) minmax(130px, .8fr) auto auto auto;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.filter-result {
+  color: #475467;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .replacement-rule-row {
   display: grid;
   grid-template-columns: minmax(130px, .8fr) minmax(150px, 1fr) minmax(120px, .8fr) auto auto;
