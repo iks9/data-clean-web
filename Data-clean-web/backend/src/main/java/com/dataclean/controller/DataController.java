@@ -152,6 +152,15 @@ public class DataController {
         return ResponseEntity.ok().headers(headers).body(bytes);
     }
 
+    @GetMapping("/files/{id}/export/excel")
+    public ResponseEntity<byte[]> exportExcel(@PathVariable Long id) throws Exception {
+        byte[] bytes = dataService.exportExcel(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(dataService.exportExcelFileName(id), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(bytes);
+    }
+
     @GetMapping("/files/export/batch")
     public ResponseEntity<byte[]> exportBatch(@RequestParam List<Long> ids) throws Exception {
         byte[] bytes = dataService.exportBatchZip(ids);

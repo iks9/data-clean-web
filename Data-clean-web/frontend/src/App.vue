@@ -100,7 +100,7 @@
                 <el-button plain :disabled="!selectedFileRows.length" @click="clearFileSelection">清空选择</el-button>
               </div>
             </div>
-            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @delete="deleteFile" />
+            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @export-excel="exportExcelFile" @delete="deleteFile" />
           </Panel>
         </template>
 
@@ -142,7 +142,7 @@
                 <el-button plain :disabled="!selectedFileRows.length" @click="clearFileSelection">清空选择</el-button>
               </div>
             </div>
-            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @delete="deleteFile" />
+            <FileTable :files="filteredFiles" :clear-selection-token="clearSelectionToken" @selection-change="handleFileSelection" @preview="openPreview" @analysis="openAnalysis" @report="openReport" @export="exportFile" @export-excel="exportExcelFile" @delete="deleteFile" />
           </Panel>
         </template>
 
@@ -1330,6 +1330,10 @@ function openReport(file) {
 
 function exportFile(file) {
   window.open(api.exportUrl(file.id), '_blank')
+}
+
+function exportExcelFile(file) {
+  window.open(api.exportExcelUrl(file.id), '_blank')
 }
 
 function exportSelected() {

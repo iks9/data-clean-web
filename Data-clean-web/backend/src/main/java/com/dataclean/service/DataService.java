@@ -24,6 +24,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -923,9 +924,41 @@ public class DataService {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    public byte[] exportExcel(Long fileId) throws Exception {
+        ownedFile(fileId);
+        List<Map<String, String>> rows = rowsOf(fileId);
+        List<String> headers = headersFor(fileId, rows);
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("data");
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                headerRow.createCell(i).setCellValue(headers.get(i));
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                Row excelRow = sheet.createRow(r + 1);
+                Map<String, String> row = rows.get(r);
+                for (int c = 0; c < headers.size(); c++) {
+                    excelRow.createCell(c).setCellValue(valueOrEmpty(row.get(headers.get(c))));
+                }
+            }
+            int autoSizeLimit = Math.min(headers.size(), 30);
+            for (int i = 0; i < autoSizeLimit; i++) {
+                sheet.autoSizeColumn(i);
+            }
+            workbook.write(out);
+            recordAudit("EXPORT_EXCEL", "FILE", fileId, "导出 Excel 明细");
+            return out.toByteArray();
+        }
+    }
+
     public String exportCsvFileName(Long fileId) {
         DataFile file = ownedFile(fileId);
         return safeZipName(file.getFileName()) + ".csv";
+    }
+
+    public String exportExcelFileName(Long fileId) {
+        DataFile file = ownedFile(fileId);
+        return safeZipName(file.getFileName()) + ".xlsx";
     }
 
     public byte[] exportBatchZip(List<Long> fileIds) throws Exception {
@@ -1475,6 +1508,8 @@ public class DataService {
     private long safeLong(Long value) { return value == null ? 0 : value; }
     private int safeInt(Integer value) { return value == null ? 0 : value; }
     private String valueOrUnknown(String value) { return value == null || value.trim().isEmpty() ? "未知" : value; }
+
+    private String valueOrEmpty(String value) { return value == null ? "" : value; }
     private long bytesToMb(long value) { return value / 1024 / 1024; }
     private double round(double value) { return Double.parseDouble(new DecimalFormat("0.##").format(value)); }
 

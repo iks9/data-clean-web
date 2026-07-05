@@ -23,12 +23,13 @@
       <template #default="{ row }"><span class="status-dot"></span>{{ row.status }}</template>
     </el-table-column>
     <el-table-column prop="uploadTime" label="上传时间" min-width="190" />
-    <el-table-column label="操作" width="280" fixed="right">
+    <el-table-column label="操作" width="320" fixed="right">
       <template #default="{ row }">
         <el-button link type="primary" @click="$emit('preview', row)">预览</el-button>
         <el-button link type="primary" @click="$emit('analysis', row)">分析</el-button>
         <el-button link type="primary" @click="$emit('report', row)">报告</el-button>
         <el-button link type="primary" @click="$emit('export', row)">导出</el-button>
+        <el-button link type="primary" @click="$emit('export-excel', row)">Excel</el-button>
         <el-button link type="danger" @click="$emit('delete', row)">删除</el-button>
       </template>
     </el-table-column>
@@ -55,5 +56,5 @@ watch(() => props.clearSelectionToken, () => {
   tableRef.value?.clearSelection()
 })
 
-defineEmits(['preview', 'analysis', 'report', 'export', 'delete', 'selection-change'])
+defineEmits(['preview', 'analysis', 'report', 'export', 'export-excel', 'delete', 'selection-change'])
 </script>
