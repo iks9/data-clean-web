@@ -1,11 +1,13 @@
 package com.dataclean.service;
 
 import com.dataclean.dto.CleanRequest;
+import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.ReplacementRule;
 import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.AnalysisSnapshot;
+import com.dataclean.entity.CleanRuleFlow;
 import com.dataclean.entity.CleanRuleTemplate;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
@@ -14,6 +16,7 @@ import com.dataclean.entity.DataRow;
 import com.dataclean.entity.OperationLog;
 import com.dataclean.entity.UserAccount;
 import com.dataclean.repository.AnalysisSnapshotRepository;
+import com.dataclean.repository.CleanRuleFlowRepository;
 import com.dataclean.repository.CleanRuleTemplateRepository;
 import com.dataclean.repository.CleanIssueRecordRepository;
 import com.dataclean.repository.DataFileRepository;
@@ -78,6 +81,7 @@ public class DataService {
     private final UserAccountRepository userRepository;
     private final OperationLogRepository operationLogRepository;
     private final CleanRuleTemplateRepository templateRepository;
+    private final CleanRuleFlowRepository ruleFlowRepository;
     private final CleanIssueRecordRepository issueRepository;
     private final AuthTokenService tokenService;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -96,7 +100,7 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
-    public DataService(DataFileRepository fileRepository, DataFileVersionRepository versionRepository, DataRowRepository rowRepository, AnalysisSnapshotRepository analysisSnapshotRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
+    public DataService(DataFileRepository fileRepository, DataFileVersionRepository versionRepository, DataRowRepository rowRepository, AnalysisSnapshotRepository analysisSnapshotRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanRuleFlowRepository ruleFlowRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
         this.versionRepository = versionRepository;
         this.rowRepository = rowRepository;
@@ -104,6 +108,7 @@ public class DataService {
         this.userRepository = userRepository;
         this.operationLogRepository = operationLogRepository;
         this.templateRepository = templateRepository;
+        this.ruleFlowRepository = ruleFlowRepository;
         this.issueRepository = issueRepository;
         this.tokenService = tokenService;
     }
@@ -436,6 +441,59 @@ public class DataService {
         recordAudit("DELETE_CLEAN_TEMPLATE", "CLEAN_TEMPLATE", id, "删除清洗模板：" + template.getTemplateName());
     }
 
+    public List<Map<String, Object>> listCleanRuleFlows() throws Exception {
+        List<CleanRuleFlow> flows = ruleFlowRepository.findByOwnerUsernameOrderByUpdatedAtDesc(currentUsername());
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (CleanRuleFlow flow : flows) {
+            result.add(cleanRuleFlowPayload(flow));
+        }
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> saveCleanRuleFlow(CleanRuleFlowRequest request) throws Exception {
+        if (request == null || request.getFlow() == null || request.getFlow().isEmpty()) {
+            throw new IllegalArgumentException("规则流程内容不能为空");
+        }
+        String name = normalizeRuleFlowName(request.getFlowName());
+        String description = normalizeDescription(request.getDescription());
+        String owner = currentUsername();
+        CleanRuleFlow flow = ruleFlowRepository.findFirstByOwnerUsernameAndFlowName(owner, name)
+                .orElseGet(CleanRuleFlow::new);
+        if (flow.getId() == null) {
+            flow.setOwnerUsername(owner);
+            flow.setCreatedAt(LocalDateTime.now());
+        }
+        flow.setFlowName(name);
+        flow.setDescription(description);
+        flow.setEnabled(request.getEnabled() == null || request.getEnabled());
+        flow.setFlowJson(mapper.writeValueAsString(request.getFlow()));
+        flow.setUpdatedAt(LocalDateTime.now());
+        CleanRuleFlow saved = ruleFlowRepository.save(flow);
+        recordAudit("SAVE_CLEAN_RULE_FLOW", "CLEAN_RULE_FLOW", saved.getId(), "保存清洗规则流程：" + saved.getFlowName());
+        return cleanRuleFlowPayload(saved);
+    }
+
+    @Transactional
+    public void deleteCleanRuleFlow(Long id) {
+        CleanRuleFlow flow = ruleFlowRepository.findByIdAndOwnerUsername(id, currentUsername())
+                .orElseThrow(() -> new IllegalArgumentException("规则流程不存在或无权访问"));
+        ruleFlowRepository.delete(flow);
+        recordAudit("DELETE_CLEAN_RULE_FLOW", "CLEAN_RULE_FLOW", id, "删除清洗规则流程：" + flow.getFlowName());
+    }
+
+    private Map<String, Object> cleanRuleFlowPayload(CleanRuleFlow flow) throws IOException {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("id", flow.getId());
+        item.put("flowName", flow.getFlowName());
+        item.put("description", flow.getDescription());
+        item.put("enabled", flow.getEnabled());
+        item.put("flow", mapper.readValue(flow.getFlowJson(), new TypeReference<LinkedHashMap<String, Object>>() {}));
+        item.put("createdAt", flow.getCreatedAt());
+        item.put("updatedAt", flow.getUpdatedAt());
+        return item;
+    }
+
     private String normalizeTemplateName(String name) {
         String value = name == null ? "" : name.trim();
         if (value.isEmpty()) {
@@ -443,6 +501,17 @@ public class DataService {
         }
         if (value.length() > 40) {
             throw new IllegalArgumentException("清洗模板名称不能超过 40 个字符");
+        }
+        return value;
+    }
+
+    private String normalizeRuleFlowName(String name) {
+        String value = name == null ? "" : name.trim();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("规则流程名称不能为空");
+        }
+        if (value.length() > 40) {
+            throw new IllegalArgumentException("规则流程名称不能超过 40 个字符");
         }
         return value;
     }

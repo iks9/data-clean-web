@@ -406,7 +406,8 @@ body {
   padding-bottom: 12px;
 }
 
-.clean-template-bar {
+.clean-template-bar,
+.clean-flow-bar {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(160px, 1fr) auto auto;
   gap: 10px;
@@ -1125,6 +1126,7 @@ body {
   .analysis-option-grid,
   .upload-meta-grid,
   .clean-template-bar,
+  .clean-flow-bar,
   .version-toolbar,
   .analysis-snapshot-bar,
   .replacement-rule-row,

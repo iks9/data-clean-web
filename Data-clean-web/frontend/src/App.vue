@@ -214,6 +214,14 @@
                 <el-button plain @click="saveCurrentTemplate">保存模板</el-button>
                 <el-button plain type="danger" :disabled="!selectedTemplateId" @click="deleteSelectedTemplate">删除模板</el-button>
               </div>
+              <div class="clean-flow-bar">
+                <el-select v-model="selectedRuleFlowId" clearable placeholder="选择规则流程" @change="applySelectedRuleFlow">
+                  <el-option v-for="flow in cleanRuleFlows" :key="flow.id" :label="flow.flowName" :value="flow.id" />
+                </el-select>
+                <el-input v-model="ruleFlowForm.flowName" maxlength="40" placeholder="流程名称" />
+                <el-button plain @click="saveCurrentRuleFlow">保存流程</el-button>
+                <el-button plain type="danger" :disabled="!selectedRuleFlowId" @click="deleteSelectedRuleFlow">删除流程</el-button>
+              </div>
               <div class="rule-group">
                 <h4>清洗范围</h4>
                 <el-select v-model="cleanRules.targetFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="作用字段：不选则清洗全部字段">
@@ -703,6 +711,8 @@ const cleanResult = ref({})
 const cleanPreviewResult = ref({ headers: [], beforeRows: [], afterRows: [] })
 const cleanTemplates = ref([])
 const selectedTemplateId = ref(null)
+const cleanRuleFlows = ref([])
+const selectedRuleFlowId = ref(null)
 const fileVersions = ref([])
 const selectedVersionId = ref(null)
 const report = ref({})
@@ -749,6 +759,10 @@ const cleanRules = reactive({
 })
 const templateForm = reactive({
   templateName: '',
+  description: ''
+})
+const ruleFlowForm = reactive({
+  flowName: '',
   description: ''
 })
 const analysisForm = reactive({
@@ -978,6 +992,7 @@ function switchPage(key) {
     if (key === 'dashboard') renderDashboardCharts()
     if (key === 'preview' || key === 'clean') await handleFileSelect()
     if (key === 'clean') await loadCleanTemplates()
+    if (key === 'clean') await loadCleanRuleFlows()
     if (key === 'analysis') {
       await handleFileSelect()
       await loadAnalysisSnapshots()
@@ -1143,6 +1158,14 @@ async function loadCleanTemplates() {
   }
 }
 
+async function loadCleanRuleFlows() {
+  try {
+    cleanRuleFlows.value = await api.cleanRuleFlows()
+  } catch (e) {
+    ElMessage.error(e.message || '规则流程加载失败')
+  }
+}
+
 function applySelectedTemplate() {
   const template = cleanTemplates.value.find(item => item.id === selectedTemplateId.value)
   if (!template?.rules) return
@@ -1191,6 +1214,86 @@ async function deleteSelectedTemplate() {
     await loadCleanTemplates()
   } catch (e) {
     ElMessage.error(e.message || '清洗模板删除失败')
+  }
+}
+
+function applySelectedRuleFlow() {
+  const flow = cleanRuleFlows.value.find(item => item.id === selectedRuleFlowId.value)
+  if (!flow?.flow) return
+  if (flow.flow.rules) {
+    applyCleanRules(flow.flow.rules)
+  }
+  ruleFlowForm.flowName = flow.flowName || ''
+  ruleFlowForm.description = flow.description || ''
+  ElMessage.success('规则流程已加载')
+}
+
+async function saveCurrentRuleFlow() {
+  if (!ruleFlowForm.flowName.trim()) {
+    ElMessage.warning('请填写流程名称')
+    return
+  }
+  const payload = {
+    flowName: ruleFlowForm.flowName.trim(),
+    description: ruleFlowForm.description.trim(),
+    enabled: true,
+    flow: buildCleanRuleFlow()
+  }
+  try {
+    const saved = await api.saveCleanRuleFlow(payload)
+    ElMessage.success('规则流程已保存')
+    await loadCleanRuleFlows()
+    selectedRuleFlowId.value = saved.id
+  } catch (e) {
+    ElMessage.error(e.message || '规则流程保存失败')
+  }
+}
+
+async function deleteSelectedRuleFlow() {
+  if (!selectedRuleFlowId.value) return
+  try {
+    await api.deleteCleanRuleFlow(selectedRuleFlowId.value)
+    ElMessage.success('规则流程已删除')
+    selectedRuleFlowId.value = null
+    ruleFlowForm.flowName = ''
+    ruleFlowForm.description = ''
+    await loadCleanRuleFlows()
+  } catch (e) {
+    ElMessage.error(e.message || '规则流程删除失败')
+  }
+}
+
+function buildCleanRuleFlow() {
+  const rules = cloneCleanRules()
+  return {
+    version: 1,
+    type: 'visual-clean-flow',
+    rules,
+    nodes: [
+      { id: 'scope', type: 'scope', enabled: true, config: { targetFields: rules.targetFields || [] } },
+      { id: 'basic', type: 'basic-clean', enabled: true, config: {
+        trimSpaces: rules.trimSpaces,
+        removeInvisibleChars: rules.removeInvisibleChars,
+        removeEmptyRows: rules.removeEmptyRows,
+        removeDuplicates: rules.removeDuplicates
+      } },
+      { id: 'format', type: 'format-normalize', enabled: true, config: {
+        fullWidthToHalfWidth: rules.fullWidthToHalfWidth,
+        normalizeDate: rules.normalizeDate,
+        normalizeNumber: rules.normalizeNumber,
+        normalizeSeparators: rules.normalizeSeparators,
+        targetSeparator: rules.targetSeparator,
+        textCase: rules.textCase,
+        defaultFieldType: rules.defaultFieldType
+      } },
+      { id: 'fill', type: 'fill-blank', enabled: rules.fillBlank, config: { fillValue: rules.fillValue } },
+      ...(rules.replacementRules || []).map((rule, index) => ({
+        id: `replace-${index + 1}`,
+        type: 'regex-replace',
+        enabled: rule.enabled,
+        config: { fieldName: rule.fieldName, pattern: rule.pattern, replacement: rule.replacement }
+      }))
+    ]
   }
 }
 

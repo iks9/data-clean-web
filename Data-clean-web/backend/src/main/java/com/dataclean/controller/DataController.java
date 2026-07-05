@@ -2,6 +2,7 @@ package com.dataclean.controller;
 
 import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.CleanRequest;
+import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
@@ -61,6 +62,22 @@ public class DataController {
     public ApiResponse<String> deleteCleanTemplate(@PathVariable Long id) {
         dataService.deleteCleanTemplate(id);
         return ApiResponse.ok("清洗模板已删除");
+    }
+
+    @GetMapping("/clean/rule-flows")
+    public ApiResponse<List<Map<String, Object>>> cleanRuleFlows() throws Exception {
+        return ApiResponse.ok(dataService.listCleanRuleFlows());
+    }
+
+    @PostMapping("/clean/rule-flows")
+    public ApiResponse<Map<String, Object>> saveCleanRuleFlow(@RequestBody CleanRuleFlowRequest request) throws Exception {
+        return ApiResponse.ok(dataService.saveCleanRuleFlow(request));
+    }
+
+    @DeleteMapping("/clean/rule-flows/{id}")
+    public ApiResponse<String> deleteCleanRuleFlow(@PathVariable Long id) {
+        dataService.deleteCleanRuleFlow(id);
+        return ApiResponse.ok("规则流程已删除");
     }
 
     @PostMapping("/system/recalculate")
