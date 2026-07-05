@@ -144,6 +144,22 @@ GET    /api/system/health
 POST   /api/system/recalculate
 ```
 
+## 数据库表说明
+
+后端默认连接 MySQL 数据库 `data_clean_web`，启动时通过 JPA 自动建表或更新表结构。
+
+| 表名 | 说明 |
+| --- | --- |
+| `user_account` | 用户账号、密码哈希、角色、Token 哈希和登录时间 |
+| `data_file` | 文件元数据、文件归属、业务分类、来源、标签和统计信息 |
+| `data_row` | 文件解析后的行数据，按文件 ID 和行号保存 |
+| `data_file_version` | 文件版本快照，用于清洗前备份和版本恢复 |
+| `clean_rule_template` | 清洗规则模板，保存可复用的清洗参数 |
+| `clean_rule_flow` | 无代码清洗规则流程，保存结构化流程 JSON |
+| `clean_issue_record` | 清洗问题记录，保存空行、重复行、字段变更等明细 |
+| `analysis_snapshot` | 统计分析快照，保存维度、指标、聚合结果和图表数据 |
+| `operation_log` | 操作审计日志，记录上传、清洗、导出、删除等关键动作 |
+
 ## 项目亮点
 
 - 轻量化 Web 数据处理平台，无需安装专业 BI 软件。
