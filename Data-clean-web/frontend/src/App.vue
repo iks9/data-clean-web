@@ -88,17 +88,7 @@
             <Panel title="文件类型占比"><div ref="fileTypeChart" class="chart"></div></Panel>
             <Panel title="数据质量概览"><div ref="qualityChart" class="chart"></div></Panel>
             <Panel title="数据量趋势"><div ref="trendChart" class="chart"></div></Panel>
-            <Panel title="文件字段统计">
-              <div class="field-rank-list">
-                <div v-for="item in fieldChartRows" :key="item.name" class="field-rank-item">
-                  <div>
-                    <b>{{ item.name }}</b>
-                    <span>{{ item.value }} 个字段</span>
-                  </div>
-                  <el-progress :percentage="fieldChartPercent(item.value)" :show-text="false" />
-                </div>
-              </div>
-            </Panel>
+            <Panel title="数据表现雷达"><div ref="fieldChart" class="chart"></div></Panel>
           </div>
 
           <Panel title="最近上传文件" class="wide-panel">
@@ -522,26 +512,6 @@
           </div>
         </template>
 
-        <template v-if="active === 'visual'">
-          <div v-if="!files.length" class="empty-module">
-            <b>暂无可视化数据</b>
-            <span>上传数据文件后，可在这里集中查看文件类型、数据质量、数据量趋势和字段统计图。</span>
-            <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
-          </div>
-          <div v-else class="chart-grid visual-grid">
-            <Panel title="业务分类分布"><div ref="visualFileTypeChart" class="chart"></div></Panel>
-            <Panel title="文件状态分布"><div ref="visualQualityChart" class="chart"></div></Panel>
-            <Panel title="后台任务状态"><div ref="visualTrendChart" class="chart"></div></Panel>
-            <Panel title="任务类型统计"><div ref="visualFieldChart" class="chart"></div></Panel>
-          </div>
-          <Panel v-if="files.length" title="图表操作" class="wide-panel">
-            <div class="form-row">
-              <el-button type="primary" @click="switchPage('analysis')">进入统计分析</el-button>
-              <el-button plain @click="refreshVisualCharts">刷新图表数据</el-button>
-            </div>
-          </Panel>
-        </template>
-
         <template v-if="active === 'report'">
           <Panel title="分析报告">
             <div v-if="!selectedFileId" class="empty-module">
@@ -770,7 +740,7 @@ import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Bell, DataAnalysis, Document, FolderOpened, Histogram, HomeFilled, MagicStick,
-  PieChart, Search, Setting, Upload, UploadFilled, User, View
+  Search, Setting, Upload, UploadFilled, User, View
 } from '@element-plus/icons-vue'
 import { api } from './api'
 import FileTable from './components/FileTable.vue'
@@ -784,7 +754,6 @@ const menus = [
   { key: 'preview', label: '数据预览', icon: View },
   { key: 'clean', label: '数据清洗', icon: MagicStick },
   { key: 'analysis', label: '统计分析', icon: Histogram },
-  { key: 'visual', label: '可视化图表', icon: PieChart },
   { key: 'report', label: '分析报告', icon: Document },
   { key: 'tasks', label: '任务中心', icon: Document },
   { key: 'system', label: '系统管理', icon: Setting },
@@ -901,11 +870,8 @@ const analysisForm = reactive({
 const fileTypeChart = ref(null)
 const qualityChart = ref(null)
 const trendChart = ref(null)
+const fieldChart = ref(null)
 const analysisChart = ref(null)
-const visualFileTypeChart = ref(null)
-const visualQualityChart = ref(null)
-const visualTrendChart = ref(null)
-const visualFieldChart = ref(null)
 
 const pageTitle = computed(() => menus.find(m => m.key === active.value)?.label || '首页概览')
 const moduleStatus = computed(() => [
@@ -922,7 +888,6 @@ const pageSubtitle = computed(() => {
     preview: '分页查看字段和原始数据内容',
     clean: '配置清洗规则，处理空值、重复值和格式不统一问题',
     analysis: '选择字段和聚合方式，生成动态可视化图表',
-    visual: '集中查看当前文件库的可视化图表概览',
     report: '汇总数据质量、清洗结果与分析建议',
     tasks: '查看后台清洗和导出任务进度，下载已完成结果',
     system: '查看系统运行信息和基础配置',
@@ -940,8 +905,6 @@ const dimensionFields = computed(() => {
   return candidates.length ? candidates : fields
 })
 const measureFields = computed(() => (profile.value.fields || []).filter(field => field.numeric > 0 || field.type === '数值型'))
-const fieldChartRows = computed(() => (dashboard.value.fieldChart || []).slice(0, 7))
-const maxFieldChartValue = computed(() => Math.max(1, ...fieldChartRows.value.map(item => Number(item.value || 0))))
 const analysisHint = computed(() => {
   const dimensions = dimensionFields.value.slice(0, 3).map(field => field.name)
   const measures = measureFields.value.slice(0, 3).map(field => field.name)
@@ -1001,10 +964,6 @@ function formatRows(value) {
 function clampPercent(value) {
   const num = Number(value || 0)
   return Math.max(0, Math.min(100, Number(num.toFixed(1))))
-}
-
-function fieldChartPercent(value) {
-  return clampPercent(Number(value || 0) * 100 / maxFieldChartValue.value)
 }
 
 function formatDuration(seconds) {
@@ -1186,12 +1145,6 @@ function switchPage(key) {
       await handleFileSelect()
       await loadAnalysisSnapshots()
       await loadAnalysis()
-    }
-    if (key === 'visual') {
-      await refreshAll()
-      await loadTasks()
-      await nextTick()
-      renderVisualDashboardCharts()
     }
     if (key === 'report') reportReady.value = false
     if (key === 'tasks') await loadTasks()
@@ -2038,36 +1991,285 @@ async function deleteFile(file) {
 
 function renderDashboardCharts() {
   if (!dashboard.value) return
-  renderPie(fileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
-  renderDonut(qualityChart.value, dashboard.value.qualityChart || [])
+  renderFileTypePortfolio(fileTypeChart.value)
+  renderQualityScorePanel(qualityChart.value)
   renderLine(trendChart.value, dashboard.value.trendChart || [])
+  renderDataPerformanceRadar(fieldChart.value)
 }
 
-function renderVisualDashboardCharts() {
-  const categoryItems = countItems(files.value, file => file.businessCategory || '未分类')
-  const statusItems = countItems(files.value, file => file.status || '未知状态')
-  const taskStatusItems = countItems(tasks.value, task => taskStatusText(task.status))
-  const taskTypeItems = countItems(tasks.value, task => task.taskType || 'UNKNOWN')
-  renderPie(visualFileTypeChart.value, categoryItems.map(i => i.name), categoryItems.map(i => i.value), ['#1677ff', '#34c759', '#f7b500', '#8b5cf6', '#ff6b6b'])
-  renderDonut(visualQualityChart.value, statusItems)
-  renderHorizontalBar(visualTrendChart.value, taskStatusItems.map(i => i.name), taskStatusItems.map(i => i.value), '任务数')
-  renderHorizontalBar(visualFieldChart.value, taskTypeItems.map(i => i.name), taskTypeItems.map(i => i.value), '任务数')
-}
-
-async function refreshVisualCharts() {
-  await refreshAll()
-  await loadTasks()
-  await nextTick()
-  renderVisualDashboardCharts()
-}
-
-function countItems(items, resolver) {
-  const counts = new Map()
-  for (const item of items || []) {
-    const key = resolver(item) || '未分类'
-    counts.set(key, (counts.get(key) || 0) + 1)
+function renderFileTypePortfolio(el) {
+  if (!el) return
+  const chart = getChart(el)
+  const labels = dashboard.value.fileTypeChart?.labels || []
+  const values = dashboard.value.fileTypeChart?.values || []
+  const total = values.reduce((sum, value) => sum + Number(value || 0), 0)
+  if (!values.length || total === 0) {
+    chart.setOption(emptyChartOption(), true)
+    return
   }
-  return Array.from(counts.entries()).map(([name, value]) => ({ name, value }))
+  const rows = labels
+    .map((name, index) => ({ name, value: Number(values[index] || 0) }))
+    .filter(item => item.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6)
+  const maxValue = Math.max(...rows.map(item => item.value), 1)
+  const colors = [
+    ['#1677ff', '#69a7ff'],
+    ['#12b76a', '#6ce9a6'],
+    ['#f79009', '#ffd27a'],
+    ['#7c3aed', '#b79cff'],
+    ['#f04438', '#ff9a92'],
+    ['#06aed4', '#7bdff2']
+  ]
+  chart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: params => {
+        const item = params?.[0]
+        if (!item) return ''
+        const percent = Math.round(Number(item.value || 0) * 100 / total)
+        return `${item.name}<br/>${item.value} 个文件 · ${percent}%`
+      }
+    },
+    graphic: [
+      {
+        type: 'text',
+        left: 2,
+        top: 0,
+        style: {
+          text: `${total}`,
+          fill: '#0f172a',
+          fontSize: 28,
+          fontWeight: 800
+        }
+      },
+      {
+        type: 'text',
+        left: 2,
+        top: 36,
+        style: {
+          text: '当前入库文件',
+          fill: '#667085',
+          fontSize: 12
+        }
+      }
+    ],
+    grid: { left: 72, right: 76, top: 72, bottom: 18 },
+    xAxis: {
+      type: 'value',
+      max: maxValue,
+      show: false
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: rows.map(item => item.name),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        color: '#475467',
+        fontSize: 12,
+        width: 64,
+        overflow: 'truncate'
+      }
+    },
+    series: [{
+      name: '文件格式',
+      type: 'bar',
+      barWidth: 14,
+      showBackground: true,
+      backgroundStyle: { color: '#eef3fb', borderRadius: 8 },
+      itemStyle: {
+        borderRadius: 8,
+        color: params => {
+          const [start, end] = colors[params.dataIndex % colors.length]
+          return {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 1,
+            y2: 0,
+            colorStops: [
+              { offset: 0, color: start },
+              { offset: 1, color: end }
+            ]
+          }
+        }
+      },
+      label: {
+        show: true,
+        position: 'right',
+        color: '#344054',
+        fontSize: 12,
+        formatter: params => {
+          const percent = Math.round(Number(params.value || 0) * 100 / total)
+          return `${params.value} · ${percent}%`
+        }
+      },
+      data: rows.map(item => item.value)
+    }]
+  }, true)
+}
+
+function renderQualityScorePanel(el) {
+  if (!el) return
+  const chart = getChart(el)
+  const items = dashboard.value.qualityChart || []
+  const pick = keyword => Number(items.find(item => item.name?.includes(keyword))?.value || 0)
+  const complete = pick('完整')
+  const missing = pick('缺失')
+  const duplicate = pick('重复')
+  const total = complete + missing + duplicate
+  const score = total ? clampPercent((complete * 100 - duplicate * 8) / total) : 100
+  const completeRate = total ? Math.round(complete * 100 / total) : 100
+  const missingRate = total ? Math.round(missing * 100 / total) : 0
+  const duplicateRate = total ? Math.round(duplicate * 100 / total) : 0
+  const statusText = score >= 85 ? '质量良好' : score >= 65 ? '需要关注' : '风险较高'
+  const statusColor = score >= 85 ? '#12b76a' : score >= 65 ? '#f79009' : '#f04438'
+  const rows = [
+    { name: '完整', value: complete, rate: completeRate, color: '#1677ff' },
+    { name: '缺失', value: missing, rate: missingRate, color: '#f79009' },
+    { name: '重复', value: duplicate, rate: duplicateRate, color: '#f04438' }
+  ]
+  chart.setOption({
+    color: rows.map(item => item.color),
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: () => rows.map(item => `${item.name}数据：${item.value}（${item.rate}%）`).join('<br/>')
+    },
+    graphic: [
+      {
+        type: 'text',
+        left: 2,
+        top: 0,
+        style: {
+          text: `${Math.round(score)}分`,
+          fill: '#0f172a',
+          fontSize: 30,
+          fontWeight: 800
+        }
+      },
+      {
+        type: 'text',
+        left: 2,
+        top: 38,
+        style: {
+          text: statusText,
+          fill: statusColor,
+          fontSize: 13,
+          fontWeight: 700
+        }
+      },
+      {
+        type: 'text',
+        right: 2,
+        top: 7,
+        style: {
+          text: `完整率 ${completeRate}%`,
+          fill: '#344054',
+          fontSize: 13,
+          fontWeight: 700
+        }
+      },
+      {
+        type: 'text',
+        right: 2,
+        top: 37,
+        style: {
+          text: `缺失 ${missingRate}% · 重复 ${duplicateRate}%`,
+          fill: '#667085',
+          fontSize: 12
+        }
+      }
+    ],
+    legend: {
+      bottom: 6,
+      left: 'center',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 18,
+      textStyle: { color: '#4b5563', fontSize: 12 }
+    },
+    grid: { left: 18, right: 18, top: 104, bottom: 56 },
+    xAxis: { type: 'value', max: total || 1, show: false },
+    yAxis: {
+      type: 'category',
+      data: ['质量结构'],
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { show: false }
+    },
+    series: rows.map((item, index) => ({
+      name: `${item.name}数据`,
+      type: 'bar',
+      stack: 'quality',
+      barWidth: 24,
+      itemStyle: {
+        color: item.color,
+        borderRadius: index === 0
+          ? [12, 0, 0, 12]
+          : index === rows.length - 1
+            ? [0, 12, 12, 0]
+            : 0
+      },
+      label: {
+        show: item.rate >= 8,
+        position: 'inside',
+        color: '#fff',
+        fontWeight: 700,
+        formatter: `${item.rate}%`
+      },
+      data: [item.value]
+    }))
+  }, true)
+}
+
+function renderDataPerformanceRadar(el) {
+  if (!el) return
+  const chart = getChart(el)
+  const fileTotal = Number(dashboard.value.fileTotal || 0)
+  const rowTotal = Number(dashboard.value.rowTotal || 0)
+  const abnormalTotal = Number(dashboard.value.abnormalTotal || 0)
+  const todayUpload = Number(dashboard.value.todayUpload || 0)
+  const typeCount = Number((dashboard.value.fileTypeChart?.labels || []).length)
+  const completeRate = rowTotal > 0 ? Math.max(0, 100 - abnormalTotal * 100 / rowTotal) : 100
+  const values = [
+    clampPercent(fileTotal * 12),
+    clampPercent(rowTotal / 250),
+    clampPercent(completeRate),
+    clampPercent(todayUpload * 25),
+    clampPercent(typeCount * 28)
+  ]
+  chart.setOption({
+    color: ['#1677ff'],
+    tooltip: { trigger: 'item' },
+    radar: {
+      center: ['50%', '52%'],
+      radius: '68%',
+      splitNumber: 4,
+      axisName: { color: '#475467', fontSize: 12 },
+      splitLine: { lineStyle: { color: '#e4eaf3' } },
+      splitArea: { areaStyle: { color: ['#f8fbff', '#ffffff'] } },
+      axisLine: { lineStyle: { color: '#d9e2ef' } },
+      indicator: [
+        { name: '文件规模', max: 100 },
+        { name: '数据体量', max: 100 },
+        { name: '完整度', max: 100 },
+        { name: '今日活跃', max: 100 },
+        { name: '类型覆盖', max: 100 }
+      ]
+    },
+    series: [{
+      name: '数据表现',
+      type: 'radar',
+      symbolSize: 5,
+      areaStyle: { color: 'rgba(22,119,255,.18)' },
+      lineStyle: { width: 3 },
+      data: [{ value: values, name: '平台表现' }]
+    }]
+  })
 }
 
 function renderAnalysisChart(labels, values) {
@@ -2299,11 +2501,8 @@ function chartElements() {
     fileTypeChart.value,
     qualityChart.value,
     trendChart.value,
+    fieldChart.value,
     analysisChart.value,
-    visualFileTypeChart.value,
-    visualQualityChart.value,
-    visualTrendChart.value,
-    visualFieldChart.value
   ].filter(Boolean)
 }
 

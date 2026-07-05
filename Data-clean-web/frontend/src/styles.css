@@ -287,10 +287,6 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.visual-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .panel {
   padding: 16px;
   min-width: 0;
@@ -307,40 +303,6 @@ body {
 .panel-title h3 {
   margin: 0;
   font-size: 18px;
-}
-
-.field-rank-list {
-  display: grid;
-  gap: 13px;
-  padding: 12px 2px 4px;
-}
-
-.field-rank-item {
-  display: grid;
-  gap: 7px;
-}
-
-.field-rank-item > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.field-rank-item b {
-  min-width: 0;
-  color: #344054;
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.field-rank-item span {
-  flex: none;
-  color: #667085;
-  font-size: 12px;
 }
 
 .chart {
