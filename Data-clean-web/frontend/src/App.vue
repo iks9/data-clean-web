@@ -107,11 +107,11 @@
         <template v-if="active === 'upload'">
           <div class="two-column">
             <Panel title="上传数据文件">
-              <el-upload drag :auto-upload="false" :on-change="handleFileChange" :limit="1" class="upload-box">
+              <el-upload ref="uploadRef" drag multiple :auto-upload="false" :on-change="handleFileChange" :on-remove="handleFileChange" :limit="20" class="upload-box">
                 <el-icon class="upload-icon"><UploadFilled /></el-icon>
-                <div class="el-upload__text">拖拽 Excel / CSV / TXT 到这里，或 <em>点击选择文件</em></div>
+                <div class="el-upload__text">拖拽一个或多个 Excel / CSV / TXT 到这里，或 <em>点击选择文件</em></div>
                 <template #tip>
-                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv、.txt，建议单文件不超过 50MB。</div>
+                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv、.txt，单次最多 20 个文件，建议单文件不超过 50MB。</div>
                 </template>
               </el-upload>
               <div class="upload-meta-grid">
@@ -120,8 +120,15 @@
                 <el-input v-model="uploadMeta.tags" clearable maxlength="80" placeholder="标签，多个标签可用逗号分隔" />
               </div>
               <div class="form-row">
-                <el-button type="primary" :loading="uploading" @click="submitUpload">开始上传并解析</el-button>
+                <el-button type="primary" :loading="uploading" @click="submitUpload">开始上传并解析 {{ selectedUploads.length ? `(${selectedUploads.length})` : '' }}</el-button>
+                <el-button :disabled="uploading || !selectedUploads.length" @click="clearUploadSelection">清空选择</el-button>
                 <el-button @click="refreshAll">刷新文件列表</el-button>
+              </div>
+              <div v-if="uploadResults.length" class="upload-results">
+                <div v-for="item in uploadResults" :key="item.name" :class="['upload-result-item', item.status]">
+                  <b>{{ item.name }}</b>
+                  <span>{{ item.message }}</span>
+                </div>
               </div>
             </Panel>
             <Panel title="处理说明">
@@ -793,7 +800,9 @@ const previewFilter = reactive({
 const editingRowIndex = ref(null)
 const editingRowData = reactive({})
 const savingRow = ref(false)
-const selectedUpload = ref(null)
+const uploadRef = ref(null)
+const selectedUploads = ref([])
+const uploadResults = ref([])
 const uploading = ref(false)
 const uploadMeta = reactive({
   businessCategory: '',
@@ -1170,26 +1179,63 @@ function switchPage(key) {
   })
 }
 
-function handleFileChange(uploadFile) {
-  selectedUpload.value = uploadFile.raw
+function handleFileChange(uploadFile, uploadFiles = []) {
+  selectedUploads.value = uploadFiles.map(file => file.raw).filter(Boolean)
+  uploadResults.value = []
+}
+
+function clearUploadSelection() {
+  selectedUploads.value = []
+  uploadResults.value = []
+  uploadRef.value?.clearFiles()
 }
 
 async function submitUpload() {
-  if (!selectedUpload.value) {
+  if (!selectedUploads.value.length) {
     ElMessage.warning('请先选择文件')
     return
   }
   uploading.value = true
+  uploadResults.value = []
+  let successCount = 0
+  let lastUploadedFile = null
   try {
-    const form = new FormData()
-    form.append('file', selectedUpload.value)
-    appendUploadMeta(form)
-    const file = await api.upload(form)
-    ElMessage.success('上传解析成功')
-    selectedFileId.value = file.id
+    for (const uploadFile of selectedUploads.value) {
+      const form = new FormData()
+      form.append('file', uploadFile)
+      appendUploadMeta(form)
+      try {
+        const file = await api.upload(form)
+        successCount += 1
+        lastUploadedFile = file
+        uploadResults.value.push({
+          name: uploadFile.name,
+          status: 'success',
+          message: '已入库'
+        })
+      } catch (e) {
+        uploadResults.value.push({
+          name: uploadFile.name,
+          status: 'error',
+          message: e.message || '上传失败'
+        })
+      }
+    }
     await refreshAll()
-    active.value = 'preview'
-    await handleFileSelect()
+    if (successCount > 0 && lastUploadedFile) {
+      selectedFileId.value = lastUploadedFile.id
+    }
+    if (successCount === selectedUploads.value.length) {
+      ElMessage.success(`成功上传 ${successCount} 个文件`)
+      if (successCount === 1) {
+        active.value = 'preview'
+        await handleFileSelect()
+      }
+    } else if (successCount > 0) {
+      ElMessage.warning(`成功 ${successCount} 个，失败 ${selectedUploads.value.length - successCount} 个`)
+    } else {
+      ElMessage.error('本次文件均上传失败')
+    }
   } catch (e) {
     ElMessage.error(e.message || '上传失败')
   } finally {

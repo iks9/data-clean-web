@@ -53,7 +53,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         String method = request.getMethod();
         String path = request.getRequestURI();
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload")) {
-            return new RateRule("UPLOAD", 3, 60000);
+            return new RateRule("UPLOAD", 30, 60000);
         }
         if ("POST".equalsIgnoreCase(method) && path.matches("/api/files/\\d+/clean(/async)?")) {
             return new RateRule("CLEAN", 8, 60000);
