@@ -681,8 +681,8 @@
                   <span>重新计算行数、字段数、缺失值和重复值</span>
                 </button>
                 <button @click="switchPage('upload')">
-                  <b>上传测试文件</b>
-                  <span>进入文件上传模块补充测试数据</span>
+                  <b>数据接入</b>
+                  <span>进入文件上传模块接入业务数据</span>
                 </button>
                 <button @click="switchPage('account')">
                   <b>账号设置</b>
@@ -962,7 +962,7 @@ const systemConfig = computed(() => [
   { name: '数据库', value: 'MySQL data_clean_web', desc: '保存文件元数据、解析行数据和清洗结果' },
   { name: '上传限制', value: health.value.maxUploadSize || '50MB', desc: '单个 Excel / CSV / TXT 文件建议不超过该大小' },
   { name: '上传目录', value: health.value.uploadDir || 'backend/uploads', desc: '保存原始上传文件，系统会检查目录是否可写' },
-  { name: '批量导出', value: 'ZIP 压缩包', desc: '支持多文件一次性导出，便于备份和测试' }
+  { name: '批量导出', value: 'ZIP 压缩包', desc: '支持多文件一次性导出，便于备份和归档' }
 ])
 
 function formatRows(value) {
