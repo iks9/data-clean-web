@@ -388,16 +388,28 @@
 
             <Panel title="清洗结果">
               <div class="clean-result">
-                <div><span>原始/当前行数</span><b>{{ selectedFile?.rowCount || 0 }}</b></div>
-                <div><span>删除空行</span><b>{{ cleanResult.removedEmptyRows ?? 0 }}</b></div>
-                <div><span>删除重复</span><b>{{ cleanResult.removedDuplicates ?? selectedFile?.duplicateRows ?? 0 }}</b></div>
-                <div><span>填充空值</span><b>{{ cleanResult.filledBlanks ?? 0 }}</b></div>
-                <div><span>缺失单元格</span><b>{{ selectedFile?.missingCells || 0 }}</b></div>
-                <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
-                <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
-                <div><span>自定义替换</span><b>{{ cleanResult.customReplacements ?? 0 }}</b></div>
-                <div><span>脱敏单元格</span><b>{{ cleanResult.maskedCells ?? 0 }}</b></div>
-                <div><span>问题记录</span><b>{{ cleanResult.issueCount ?? 0 }}</b></div>
+                <div class="clean-result-overview">
+                  <div class="clean-result-primary">
+                    <span>当前行数</span>
+                    <b>{{ selectedFile?.rowCount || 0 }}</b>
+                    <em>文件当前数据规模</em>
+                  </div>
+                  <div class="clean-result-primary issue">
+                    <span>问题记录</span>
+                    <b>{{ cleanResult.issueCount ?? 0 }}</b>
+                    <em>可导出复核明细</em>
+                  </div>
+                </div>
+                <div class="clean-result-metrics">
+                  <div><span>缺失单元格</span><b>{{ selectedFile?.missingCells || 0 }}</b></div>
+                  <div><span>删除空行</span><b>{{ cleanResult.removedEmptyRows ?? 0 }}</b></div>
+                  <div><span>删除重复</span><b>{{ cleanResult.removedDuplicates ?? selectedFile?.duplicateRows ?? 0 }}</b></div>
+                  <div><span>填充空值</span><b>{{ cleanResult.filledBlanks ?? 0 }}</b></div>
+                  <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
+                  <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
+                  <div><span>自定义替换</span><b>{{ cleanResult.customReplacements ?? 0 }}</b></div>
+                  <div><span>脱敏单元格</span><b>{{ cleanResult.maskedCells ?? 0 }}</b></div>
+                </div>
               </div>
               <div class="version-toolbar">
                 <el-select v-model="selectedVersionId" clearable placeholder="选择历史版本">
