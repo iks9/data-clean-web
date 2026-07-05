@@ -111,7 +111,7 @@
                 <el-icon class="upload-icon"><UploadFilled /></el-icon>
                 <div class="el-upload__text">拖拽一个或多个 Excel / CSV / TXT 到这里，或 <em>点击选择文件</em></div>
                 <template #tip>
-                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv、.txt，单次最多 20 个文件，建议单文件不超过 50MB。</div>
+                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv、.txt，单次最多 20 个文件，建议单文件不超过 50MB，单批总量不超过 60MB。</div>
                 </template>
               </el-upload>
               <div class="upload-meta-grid">
@@ -1195,6 +1195,11 @@ async function submitUpload() {
     ElMessage.warning('请先选择文件')
     return
   }
+  const totalBytes = selectedUploads.value.reduce((sum, file) => sum + Number(file.size || 0), 0)
+  if (totalBytes > 60 * 1024 * 1024) {
+    ElMessage.warning('当前批次文件总量超过 60MB，请拆分后分批上传')
+    return
+  }
   uploading.value = true
   uploadResults.value = []
   let successCount = 0
@@ -1225,7 +1230,7 @@ async function submitUpload() {
       const form = new FormData()
       selectedUploads.value.forEach(file => form.append('files', file))
       appendUploadMeta(form)
-      const results = await api.uploadBatch(form)
+      const results = await uploadBatchWithFriendlyError(form)
       results.forEach((item, index) => {
         if (item.success) {
           successCount += 1
@@ -1257,6 +1262,23 @@ async function submitUpload() {
     ElMessage.error(e.message || '上传失败')
   } finally {
     uploading.value = false
+  }
+}
+
+async function uploadBatchWithFriendlyError(form) {
+  try {
+    return await api.uploadBatch(form)
+  } catch (e) {
+    if (e.statusCode === 404) {
+      throw new Error('批量上传接口不可用，请重启后端服务后重试')
+    }
+    if (e.statusCode === 413) {
+      throw new Error('当前批次文件总量过大，请拆分后分批上传')
+    }
+    if (e.statusCode >= 500) {
+      throw new Error(e.message || '批量上传服务异常，请查看后端日志')
+    }
+    throw e
   }
 }
 
