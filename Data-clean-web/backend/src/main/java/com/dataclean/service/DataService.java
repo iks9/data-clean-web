@@ -504,7 +504,7 @@ public class DataService {
         String original = file.getOriginalFilename() == null ? "data.csv" : Paths.get(file.getOriginalFilename()).getFileName().toString();
         String ext = extension(original);
         if (!isSupportedUploadExtension(ext)) {
-            throw new IllegalArgumentException("仅支持 CSV、XLS、XLSX 文件");
+            throw new IllegalArgumentException("仅支持 CSV、TXT、XLS、XLSX 文件");
         }
         Path target = uploadRoot.resolve(System.currentTimeMillis() + "_" + original).normalize();
         if (!target.startsWith(uploadRoot)) {
@@ -525,15 +525,15 @@ public class DataService {
         }
 
         List<Map<String, String>> rows;
-        if ("csv".equalsIgnoreCase(ext)) {
-            rows = parseCsv(target);
+        if ("csv".equalsIgnoreCase(ext) || "txt".equalsIgnoreCase(ext)) {
+            rows = parseTextTable(target, ext);
         } else {
             rows = parseExcel(target);
         }
 
         DataFile df = new DataFile();
         df.setFileName(original);
-        df.setFileType("csv".equalsIgnoreCase(ext) ? "CSV" : "Excel");
+        df.setFileType(fileTypeFor(ext));
         df.setFileSize(file.getSize());
         df.setFileHash(fileHash);
         df.setOwnerUsername(ownerUsername);
@@ -1099,12 +1099,13 @@ public class DataService {
         return Collections.emptyList();
     }
 
-    private List<Map<String, String>> parseCsv(Path path) throws IOException {
+    private List<Map<String, String>> parseTextTable(Path path, String ext) throws IOException {
         String text = decodeCsvText(Files.readAllBytes(path));
         if (text.startsWith("\uFEFF")) {
             text = text.substring(1);
         }
-        try (CSVParser parser = CSVParser.parse(text, CSVFormat.DEFAULT.withFirstRecordAsHeader().withTrim())) {
+        char delimiter = delimiterFor(text, ext);
+        try (CSVParser parser = CSVParser.parse(text, CSVFormat.DEFAULT.withDelimiter(delimiter).withFirstRecordAsHeader().withTrim())) {
             List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
             for (CSVRecord record : parser) {
                 Map<String, String> row = new LinkedHashMap<String, String>();
@@ -1528,7 +1529,25 @@ public class DataService {
     }
 
     private boolean isSupportedUploadExtension(String ext) {
-        return "csv".equalsIgnoreCase(ext) || "xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext);
+        return "csv".equalsIgnoreCase(ext) || "txt".equalsIgnoreCase(ext) || "xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext);
+    }
+
+    private String fileTypeFor(String ext) {
+        if ("csv".equalsIgnoreCase(ext)) {
+            return "CSV";
+        }
+        if ("txt".equalsIgnoreCase(ext)) {
+            return "TXT";
+        }
+        return "Excel";
+    }
+
+    private char delimiterFor(String text, String ext) {
+        if ("txt".equalsIgnoreCase(ext)) {
+            String firstLine = text == null ? "" : text.split("\\r?\\n", 2)[0];
+            return firstLine.indexOf('\t') >= 0 ? '\t' : ',';
+        }
+        return ',';
     }
 
     private String copyWithMd5(MultipartFile file, Path target) throws Exception {

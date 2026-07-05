@@ -109,9 +109,9 @@
             <Panel title="上传数据文件">
               <el-upload drag :auto-upload="false" :on-change="handleFileChange" :limit="1" class="upload-box">
                 <el-icon class="upload-icon"><UploadFilled /></el-icon>
-                <div class="el-upload__text">拖拽 Excel / CSV 到这里，或 <em>点击选择文件</em></div>
+                <div class="el-upload__text">拖拽 Excel / CSV / TXT 到这里，或 <em>点击选择文件</em></div>
                 <template #tip>
-                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv，建议单文件不超过 50MB。</div>
+                  <div class="el-upload__tip">支持 .xlsx、.xls、.csv、.txt，建议单文件不超过 50MB。</div>
                 </template>
               </el-upload>
               <div class="upload-meta-grid">
@@ -728,7 +728,7 @@ const visualFieldChart = ref(null)
 
 const pageTitle = computed(() => menus.find(m => m.key === active.value)?.label || '首页概览')
 const moduleStatus = computed(() => [
-  { name: '文件上传', desc: '支持 CSV / Excel 文件解析' },
+  { name: '文件上传', desc: '支持 CSV / TXT / Excel 文件解析' },
   { name: '数据预览', desc: `${dashboard.value.rowTotal || 0} 行数据可分页查看` },
   { name: '数据清洗', desc: '支持空值、重复、日期、数值和文本清洗' },
   { name: '统计分析', desc: '支持维度、指标和图表类型配置' },
@@ -737,7 +737,7 @@ const moduleStatus = computed(() => [
 const pageSubtitle = computed(() => {
   const map = {
     dashboard: '查看文件处理、数据质量与核心分析指标',
-    upload: '上传 Excel / CSV 文件并自动解析入库',
+    upload: '上传 Excel / CSV / TXT 文件并自动解析入库',
     preview: '分页查看字段和原始数据内容',
     clean: '配置清洗规则，处理空值、重复值和格式不统一问题',
     analysis: '选择字段和聚合方式，生成动态可视化图表',
@@ -804,7 +804,7 @@ const systemConfig = computed(() => [
   { name: '前端框架', value: 'Vue 3 + Element Plus + ECharts', desc: '负责页面交互、表格预览和图表渲染' },
   { name: '后端服务', value: `SpringBoot / 端口 ${health.value.serverPort || 8088}`, desc: '提供文件解析、清洗、分析和导出接口' },
   { name: '数据库', value: 'MySQL data_clean_web', desc: '保存文件元数据、解析行数据和清洗结果' },
-  { name: '上传限制', value: health.value.maxUploadSize || '50MB', desc: '单个 Excel / CSV 文件建议不超过该大小' },
+  { name: '上传限制', value: health.value.maxUploadSize || '50MB', desc: '单个 Excel / CSV / TXT 文件建议不超过该大小' },
   { name: '上传目录', value: health.value.uploadDir || 'backend/uploads', desc: '保存原始上传文件，系统会检查目录是否可写' },
   { name: '批量导出', value: 'ZIP 压缩包', desc: '支持多文件一次性导出，便于备份和测试' }
 ])
