@@ -3,6 +3,7 @@ package com.dataclean.service;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
+import com.dataclean.dto.ConcatRule;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.ReplacementRule;
@@ -775,6 +776,7 @@ public class DataService {
         int normalizedDates = 0;
         int normalizedNumbers = 0;
         int customReplacements = 0;
+        int concatTransforms = 0;
         int maskedCells = 0;
         int cleanRows = 0;
         int missingCells = 0;
@@ -852,6 +854,9 @@ public class DataService {
                         value = request.getFillValue();
                         filled++;
                     }
+                    ReplacementResult concatResult = applyConcatRules(entry.getKey(), value, request.getConcatRules());
+                    value = concatResult.value;
+                    concatTransforms += concatResult.changed ? 1 : 0;
                     next.put(entry.getKey(), value);
                     if (!Objects.equals(originalValue, value)) {
                         issueBatch.add(cleanIssue(fileId, file.getOwnerUsername(), dbRow.getRowIndex(), "FIELD_CHANGED", entry.getKey(), originalValue, value, row, "字段清洗变更"));
@@ -903,6 +908,7 @@ public class DataService {
         result.put("normalizedDates", normalizedDates);
         result.put("normalizedNumbers", normalizedNumbers);
         result.put("customReplacements", customReplacements);
+        result.put("concatTransforms", concatTransforms);
         result.put("maskedCells", maskedCells);
         result.put("issueCount", issueCount);
         result.put("cleanRows", cleanRows);
@@ -1000,6 +1006,7 @@ public class DataService {
             if (request.isFillBlank() && (value == null || value.trim().isEmpty())) {
                 value = request.getFillValue();
             }
+            value = applyConcatRules(entry.getKey(), value, request.getConcatRules()).value;
             next.put(entry.getKey(), value);
         }
         return next;
@@ -1169,6 +1176,36 @@ public class DataService {
                 }
             } catch (PatternSyntaxException e) {
                 throw new IllegalArgumentException("自定义替换正则不合法：" + pattern);
+            }
+        }
+        return new ReplacementResult(current, changed);
+    }
+
+    private ReplacementResult applyConcatRules(String fieldName, String value, List<ConcatRule> rules) {
+        if (rules == null || rules.isEmpty()) {
+            return new ReplacementResult(value, false);
+        }
+        String current = value;
+        boolean changed = false;
+        for (ConcatRule rule : rules) {
+            if (rule == null || !rule.isEnabled()) {
+                continue;
+            }
+            if (!replacementFieldMatches(fieldName, rule.getFieldName())) {
+                continue;
+            }
+            if (rule.isSkipBlank() && (current == null || current.trim().isEmpty())) {
+                continue;
+            }
+            String prefix = rule.getPrefix() == null ? "" : rule.getPrefix();
+            String suffix = rule.getSuffix() == null ? "" : rule.getSuffix();
+            if (prefix.isEmpty() && suffix.isEmpty()) {
+                continue;
+            }
+            String next = prefix + (current == null ? "" : current) + suffix;
+            if (!Objects.equals(current, next)) {
+                current = next;
+                changed = true;
             }
         }
         return new ReplacementResult(current, changed);

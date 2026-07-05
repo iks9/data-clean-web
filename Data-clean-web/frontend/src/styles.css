@@ -399,7 +399,7 @@ body {
 
 .clean-layout {
   display: grid;
-  grid-template-columns: minmax(520px, 1.25fr) minmax(420px, .9fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 16px;
   margin-bottom: 16px;
@@ -536,6 +536,40 @@ body {
   grid-template-columns: minmax(0, .85fr) minmax(0, 1fr) minmax(0, .9fr);
   gap: 12px;
   min-width: 0;
+}
+
+.concat-helper {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  color: #475467;
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.concat-rule-fields {
+  display: grid;
+  grid-template-columns: minmax(160px, .9fr) minmax(140px, 1fr) minmax(140px, 1fr) minmax(110px, auto);
+  gap: 12px;
+  align-items: end;
+  min-width: 0;
+}
+
+.concat-rule-fields label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.concat-rule-fields label > span {
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.concat-switch-field .el-checkbox {
+  height: 32px;
 }
 
 .rename-rule-list {
@@ -1349,6 +1383,7 @@ body {
   .rename-rule-row,
   .clean-option-grid,
   .replacement-rule-fields,
+  .concat-rule-fields,
   .two-column,
   .clean-layout,
   .system-two-column,

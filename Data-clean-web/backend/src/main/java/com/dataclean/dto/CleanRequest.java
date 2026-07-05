@@ -20,6 +20,7 @@ public class CleanRequest {
     private String defaultFieldType = "auto";
     private List<String> targetFields = new ArrayList<String>();
     private List<ReplacementRule> replacementRules = new ArrayList<ReplacementRule>();
+    private List<ConcatRule> concatRules = new ArrayList<ConcatRule>();
 
     public boolean isTrimSpaces() { return trimSpaces; }
     public void setTrimSpaces(boolean trimSpaces) { this.trimSpaces = trimSpaces; }
@@ -53,4 +54,6 @@ public class CleanRequest {
     public void setTargetFields(List<String> targetFields) { this.targetFields = targetFields; }
     public List<ReplacementRule> getReplacementRules() { return replacementRules; }
     public void setReplacementRules(List<ReplacementRule> replacementRules) { this.replacementRules = replacementRules; }
+    public List<ConcatRule> getConcatRules() { return concatRules; }
+    public void setConcatRules(List<ConcatRule> concatRules) { this.concatRules = concatRules; }
 }

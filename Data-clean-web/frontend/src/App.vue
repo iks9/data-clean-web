@@ -341,6 +341,50 @@
               <div class="rule-group replacement-group">
                 <div class="rule-group-title">
                   <div>
+                    <h4>字段字符拼接</h4>
+                    <span>给指定字段批量添加前缀/后缀，适合生成 SQL 单引号、括号、逗号等格式</span>
+                  </div>
+                  <el-button plain type="primary" @click="addConcatRule">添加拼接规则</el-button>
+                </div>
+                <div class="concat-helper">示例：前缀填写 '，后缀填写 ', 可把 A001 处理为 'A001',</div>
+                <div class="replacement-rule-list">
+                  <div v-if="!cleanRules.concatRules.length" class="empty-rule-tip">
+                    暂未配置拼接规则
+                  </div>
+                  <div v-for="(rule, index) in cleanRules.concatRules" :key="index" class="replacement-rule-card">
+                    <div class="replacement-rule-header">
+                      <b>拼接规则 {{ index + 1 }}</b>
+                      <div>
+                        <el-switch v-model="rule.enabled" active-text="启用" inactive-text="停用" />
+                        <el-button link type="danger" @click="removeConcatRule(index)">删除</el-button>
+                      </div>
+                    </div>
+                    <div class="concat-rule-fields">
+                      <label>
+                        <span>作用字段</span>
+                        <el-select v-model="rule.fieldName" clearable placeholder="不选则作用于全部字段">
+                          <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                        </el-select>
+                      </label>
+                      <label>
+                        <span>前缀</span>
+                        <el-input v-model="rule.prefix" placeholder="例如：' 或 (" />
+                      </label>
+                      <label>
+                        <span>后缀</span>
+                        <el-input v-model="rule.suffix" placeholder="例如：', 或 )" />
+                      </label>
+                      <label class="concat-switch-field">
+                        <span>空值处理</span>
+                        <el-checkbox v-model="rule.skipBlank">跳过空值</el-checkbox>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="rule-group replacement-group">
+                <div class="rule-group-title">
+                  <div>
                     <h4>自定义替换</h4>
                     <span>按字段配置正则替换，适合批量清理固定格式问题</span>
                   </div>
@@ -408,6 +452,7 @@
                   <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
                   <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
                   <div><span>自定义替换</span><b>{{ cleanResult.customReplacements ?? 0 }}</b></div>
+                  <div><span>字符拼接</span><b>{{ cleanResult.concatTransforms ?? 0 }}</b></div>
                   <div><span>脱敏单元格</span><b>{{ cleanResult.maskedCells ?? 0 }}</b></div>
                 </div>
               </div>
@@ -906,6 +951,7 @@ const cleanRules = reactive({
   textCase: 'none',
   defaultFieldType: 'auto',
   targetFields: [],
+  concatRules: [],
   replacementRules: []
 })
 const templateForm = reactive({
@@ -1583,6 +1629,8 @@ function applySelectedTemplate() {
 }
 
 function applyCleanRules(rules) {
+  cleanRules.concatRules = []
+  cleanRules.replacementRules = []
   Object.keys(cleanRules).forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(rules, key)) {
       cleanRules[key] = Array.isArray(rules[key]) ? [...rules[key]] : rules[key]
@@ -1695,6 +1743,12 @@ function buildCleanRuleFlow() {
         defaultFieldType: rules.defaultFieldType
       } },
       { id: 'fill', type: 'fill-blank', enabled: rules.fillBlank, config: { fillValue: rules.fillValue } },
+      ...(rules.concatRules || []).map((rule, index) => ({
+        id: `concat-${index + 1}`,
+        type: 'field-concat',
+        enabled: rule.enabled,
+        config: { fieldName: rule.fieldName, prefix: rule.prefix, suffix: rule.suffix, skipBlank: rule.skipBlank }
+      })),
       ...(rules.replacementRules || []).map((rule, index) => ({
         id: `replace-${index + 1}`,
         type: 'regex-replace',
@@ -1824,9 +1878,24 @@ function resetCleanRules() {
   cleanRules.textCase = 'none'
   cleanRules.defaultFieldType = 'auto'
   cleanRules.targetFields = []
+  cleanRules.concatRules = []
   cleanRules.replacementRules = []
   cleanPreviewResult.value = { headers: [], beforeRows: [], afterRows: [] }
   ElMessage.success('清洗规则已重置')
+}
+
+function addConcatRule() {
+  cleanRules.concatRules.push({
+    enabled: true,
+    fieldName: '',
+    prefix: '',
+    suffix: '',
+    skipBlank: true
+  })
+}
+
+function removeConcatRule(index) {
+  cleanRules.concatRules.splice(index, 1)
 }
 
 function addReplacementRule() {
