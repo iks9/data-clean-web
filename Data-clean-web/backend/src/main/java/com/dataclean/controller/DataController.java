@@ -5,6 +5,7 @@ import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.FieldOperationRequest;
+import com.dataclean.dto.RowUpdateRequest;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.OperationLog;
@@ -111,6 +112,13 @@ public class DataController {
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "10") int size) throws Exception {
         return ApiResponse.ok(dataService.preview(id, page, size));
+    }
+
+    @PatchMapping("/files/{id}/rows/{rowIndex}")
+    public ApiResponse<Map<String, Object>> updateRow(@PathVariable Long id,
+                                                      @PathVariable Integer rowIndex,
+                                                      @RequestBody RowUpdateRequest request) throws Exception {
+        return ApiResponse.ok(dataService.updateRow(id, rowIndex, request));
     }
 
     @GetMapping("/files/{id}/profile")

@@ -6,6 +6,7 @@ import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.ReplacementRule;
+import com.dataclean.dto.RowUpdateRequest;
 import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.AnalysisSnapshot;
 import com.dataclean.entity.CleanRuleFlow;
@@ -628,18 +629,85 @@ public class DataService {
         DataFile file = ownedFile(fileId);
         Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(Math.max(page - 1, 0), size));
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
+        List<Integer> rowIndexes = new ArrayList<Integer>();
         for (DataRow row : rowPage.getContent()) {
             rows.add(jsonToMap(row.getRowJson()));
+            rowIndexes.add(row.getRowIndex());
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("file", file);
         data.put("headers", headersFor(fileId, rows));
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).put("__rowIndex", String.valueOf(rowIndexes.get(i)));
+        }
         data.put("rows", rows);
         data.put("total", rowPage.getTotalElements());
         data.put("page", page);
         data.put("size", size);
         recordAudit("PREVIEW_FILE", "FILE", fileId, "预览文件：" + file.getFileName());
         return data;
+    }
+
+    @Transactional
+    public Map<String, Object> updateRow(Long fileId, Integer rowIndex, RowUpdateRequest request) throws Exception {
+        DataFile file = ownedFile(fileId);
+        if (rowIndex == null || rowIndex <= 0) {
+            throw new IllegalArgumentException("行号不合法");
+        }
+        DataRow entity = rowRepository.findByFileIdAndRowIndex(fileId, rowIndex)
+                .orElseThrow(() -> new IllegalArgumentException("数据行不存在"));
+        Map<String, String> current = jsonToMap(entity.getRowJson());
+        Map<String, String> incoming = sanitizeRowValues(request == null ? null : request.getValues());
+        if (incoming.isEmpty()) {
+            throw new IllegalArgumentException("请至少提交一个字段值");
+        }
+        Map<String, String> next = new LinkedHashMap<String, String>();
+        for (String header : current.keySet()) {
+            next.put(header, incoming.containsKey(header) ? incoming.get(header) : current.get(header));
+        }
+        for (Map.Entry<String, String> entry : incoming.entrySet()) {
+            if (!next.containsKey(entry.getKey())) {
+                next.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (Objects.equals(current, next)) {
+            Map<String, Object> unchanged = new LinkedHashMap<String, Object>();
+            unchanged.put("file", file);
+            unchanged.put("rowIndex", rowIndex);
+            unchanged.put("changedFields", 0);
+            unchanged.put("row", next);
+            return unchanged;
+        }
+
+        saveCurrentVersion(file, rowsOf(fileId), "BEFORE_MANUAL_ROW_EDIT");
+        List<CleanIssueRecord> issues = new ArrayList<CleanIssueRecord>();
+        for (String field : next.keySet()) {
+            String before = current.get(field);
+            String after = next.get(field);
+            if (!Objects.equals(before, after)) {
+                issues.add(cleanIssue(fileId, file.getOwnerUsername(), rowIndex, "MANUAL_EDIT", field, before, after, next, "在线手动修正单元格"));
+            }
+        }
+        entity.setRowJson(mapper.writeValueAsString(next));
+        rowRepository.save(entity);
+
+        List<Map<String, String>> allRows = rowsOf(fileId);
+        file.setRowCount((long) allRows.size());
+        file.setFieldCount(allRows.isEmpty() ? 0 : allRows.get(0).keySet().size());
+        file.setMissingCells(countMissing(allRows));
+        file.setDuplicateRows(countDuplicates(allRows));
+        file.setCleanedRows(allRows.size());
+        file.setStatus("人工修正完成");
+        fileRepository.save(file);
+        issueRepository.saveAll(issues);
+        recordAudit("MANUAL_EDIT_ROW", "FILE", fileId, "在线修正第 " + rowIndex + " 行，变更字段数：" + issues.size());
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("rowIndex", rowIndex);
+        result.put("changedFields", issues.size());
+        result.put("row", next);
+        return result;
     }
 
     @Transactional
@@ -1384,6 +1452,24 @@ public class DataService {
         return result;
     }
 
+    private Map<String, String> sanitizeRowValues(Map<String, String> values) {
+        Map<String, String> result = new LinkedHashMap<String, String>();
+        if (values == null) {
+            return result;
+        }
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            String field = entry.getKey() == null ? "" : cleanHeader(entry.getKey());
+            if (field.isEmpty() || field.startsWith("__")) {
+                continue;
+            }
+            if (field.length() > 80) {
+                throw new IllegalArgumentException("字段名称不能超过 80 个字符");
+            }
+            result.put(field, entry.getValue() == null ? "" : entry.getValue());
+        }
+        return result;
+    }
+
     private String uniqueFieldName(Map<String, String> row, String fieldName) {
         if (!row.containsKey(fieldName)) {
             return fieldName;
@@ -1430,7 +1516,13 @@ public class DataService {
 
     private List<String> headersFor(Long fileId, List<Map<String, String>> loadedRows) throws Exception {
         if (loadedRows != null && !loadedRows.isEmpty()) {
-            return new ArrayList<String>(loadedRows.get(0).keySet());
+            List<String> headers = new ArrayList<String>();
+            for (String header : loadedRows.get(0).keySet()) {
+                if (header != null && !header.startsWith("__")) {
+                    headers.add(header);
+                }
+            }
+            return headers;
         }
         Page<DataRow> firstPage = rowRepository.findByFileIdOrderByRowIndexAsc(fileId, PageRequest.of(0, 1));
         if (!firstPage.getContent().isEmpty()) {

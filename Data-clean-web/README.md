@@ -120,6 +120,7 @@ GET    /api/dashboard
 GET    /api/files?keyword=关键词
 POST   /api/files/upload    multipart: file，可选 businessCategory/businessSource/tags
 GET    /api/files/{id}/preview
+PATCH  /api/files/{id}/rows/{rowIndex}
 POST   /api/files/{id}/clean
 POST   /api/files/{id}/clean/preview
 POST   /api/files/{id}/fields
@@ -160,6 +161,12 @@ POST   /api/system/recalculate
 | `clean_issue_record` | 清洗问题记录，保存空行、重复行、字段变更等明细 |
 | `analysis_snapshot` | 统计分析快照，保存维度、指标、聚合结果和图表数据 |
 | `operation_log` | 操作审计日志，记录上传、清洗、导出、删除等关键动作 |
+
+## 最近迭代说明
+
+- 在线手动编辑：数据预览表支持按行编辑单元格，保存后调用 `PATCH /api/files/{id}/rows/{rowIndex}` 更新当前行。
+- 版本与追溯：手动编辑前自动保存 `BEFORE_MANUAL_ROW_EDIT` 文件版本，变更字段写入 `clean_issue_record`，便于回滚和审计。
+- 统计同步：保存单行修改后自动重算行数、字段数、缺失单元格、重复行等文件质量指标。
 
 ## 项目亮点
 

@@ -54,6 +54,7 @@ export const api = {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
   preview: (id, page = 1, size = 10) => http.get(`/files/${id}/preview`, { params: { page, size } }),
+  updateRow: (id, rowIndex, payload) => http.patch(`/files/${id}/rows/${rowIndex}`, payload),
   profile: (id) => http.get(`/files/${id}/profile`),
   clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
   cleanPreview: (id, payload, size = 20) => http.post(`/files/${id}/clean/preview`, payload, { params: { size } }),

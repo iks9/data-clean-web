@@ -172,7 +172,21 @@
               <div><span>缺失单元格</span><b>{{ selectedFile.missingCells }}</b></div>
             </div>
             <el-table :data="preview.rows" border height="480" class="data-table">
-              <el-table-column v-for="header in preview.headers" :key="header" :prop="header" :label="header" min-width="130" />
+              <el-table-column fixed="left" label="操作" width="150">
+                <template #default="{ row }">
+                  <div v-if="editingRowIndex === row.__rowIndex" class="row-edit-actions">
+                    <el-button link type="primary" :loading="savingRow" @click="saveEditRow(row)">保存</el-button>
+                    <el-button link :disabled="savingRow" @click="cancelEditRow">取消</el-button>
+                  </div>
+                  <el-button v-else link type="primary" @click="startEditRow(row)">编辑</el-button>
+                </template>
+              </el-table-column>
+              <el-table-column v-for="header in preview.headers" :key="header" :prop="header" :label="header" min-width="150">
+                <template #default="{ row }">
+                  <el-input v-if="editingRowIndex === row.__rowIndex" v-model="editingRowData[header]" size="small" clearable />
+                  <span v-else>{{ row[header] }}</span>
+                </template>
+              </el-table-column>
             </el-table>
             <div class="pager">
               <el-pagination background layout="prev, pager, next, total" :total="preview.total || 0" :page-size="pageSize" v-model:current-page="previewPage" @current-change="loadPreview" />
@@ -717,6 +731,9 @@ const selectedFileId = ref(null)
 const preview = ref({ headers: [], rows: [], total: 0 })
 const previewPage = ref(1)
 const pageSize = ref(10)
+const editingRowIndex = ref(null)
+const editingRowData = reactive({})
+const savingRow = ref(false)
 const selectedUpload = ref(null)
 const uploading = ref(false)
 const uploadMeta = reactive({
@@ -1068,11 +1085,48 @@ function appendUploadMeta(form) {
 async function loadPreview() {
   if (!selectedFileId.value) {
     preview.value = { headers: [], rows: [], total: 0 }
+    cancelEditRow()
     return
   }
+  cancelEditRow()
   preview.value = await api.preview(selectedFileId.value, previewPage.value, pageSize.value)
   if (!analysisForm.dimension && preview.value.headers?.length) analysisForm.dimension = preview.value.headers[0]
   if (!analysisForm.measure && preview.value.headers?.length) analysisForm.measure = preview.value.headers[0]
+}
+
+function startEditRow(row) {
+  cancelEditRow()
+  editingRowIndex.value = row.__rowIndex
+  for (const header of preview.value.headers || []) {
+    editingRowData[header] = row[header] ?? ''
+  }
+}
+
+function cancelEditRow() {
+  editingRowIndex.value = null
+  Object.keys(editingRowData).forEach(key => delete editingRowData[key])
+}
+
+async function saveEditRow(row) {
+  if (!selectedFileId.value || !row?.__rowIndex) return
+  savingRow.value = true
+  try {
+    const values = {}
+    for (const header of preview.value.headers || []) {
+      values[header] = editingRowData[header] ?? ''
+    }
+    const result = await api.updateRow(selectedFileId.value, row.__rowIndex, { values })
+    ElMessage.success(result.changedFields ? `已保存 ${result.changedFields} 个字段变更` : '数据未发生变化')
+    cancelEditRow()
+    await loadPreview()
+    await loadProfile()
+    await loadFileVersions()
+    await refreshAll()
+  } catch (e) {
+    ElMessage.error(e.message || '保存行数据失败')
+  } finally {
+    savingRow.value = false
+  }
 }
 
 async function loadProfile() {

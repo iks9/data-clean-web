@@ -456,6 +456,13 @@ body {
   margin-top: 10px;
 }
 
+.row-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .replacement-rule-row {
   display: grid;
   grid-template-columns: minmax(130px, .8fr) minmax(150px, 1fr) minmax(120px, .8fr) auto auto;
