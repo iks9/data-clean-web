@@ -88,7 +88,17 @@
             <Panel title="文件类型占比"><div ref="fileTypeChart" class="chart"></div></Panel>
             <Panel title="数据质量概览"><div ref="qualityChart" class="chart"></div></Panel>
             <Panel title="数据量趋势"><div ref="trendChart" class="chart"></div></Panel>
-            <Panel title="文件字段统计"><div ref="fieldChart" class="chart"></div></Panel>
+            <Panel title="文件字段统计">
+              <div class="field-rank-list">
+                <div v-for="item in fieldChartRows" :key="item.name" class="field-rank-item">
+                  <div>
+                    <b>{{ item.name }}</b>
+                    <span>{{ item.value }} 个字段</span>
+                  </div>
+                  <el-progress :percentage="fieldChartPercent(item.value)" :show-text="false" />
+                </div>
+              </div>
+            </Panel>
           </div>
 
           <Panel title="最近上传文件" class="wide-panel">
@@ -891,7 +901,6 @@ const analysisForm = reactive({
 const fileTypeChart = ref(null)
 const qualityChart = ref(null)
 const trendChart = ref(null)
-const fieldChart = ref(null)
 const analysisChart = ref(null)
 const visualFileTypeChart = ref(null)
 const visualQualityChart = ref(null)
@@ -931,6 +940,8 @@ const dimensionFields = computed(() => {
   return candidates.length ? candidates : fields
 })
 const measureFields = computed(() => (profile.value.fields || []).filter(field => field.numeric > 0 || field.type === '数值型'))
+const fieldChartRows = computed(() => (dashboard.value.fieldChart || []).slice(0, 7))
+const maxFieldChartValue = computed(() => Math.max(1, ...fieldChartRows.value.map(item => Number(item.value || 0))))
 const analysisHint = computed(() => {
   const dimensions = dimensionFields.value.slice(0, 3).map(field => field.name)
   const measures = measureFields.value.slice(0, 3).map(field => field.name)
@@ -990,6 +1001,10 @@ function formatRows(value) {
 function clampPercent(value) {
   const num = Number(value || 0)
   return Math.max(0, Math.min(100, Number(num.toFixed(1))))
+}
+
+function fieldChartPercent(value) {
+  return clampPercent(Number(value || 0) * 100 / maxFieldChartValue.value)
 }
 
 function formatDuration(seconds) {
@@ -2026,7 +2041,6 @@ function renderDashboardCharts() {
   renderPie(fileTypeChart.value, dashboard.value.fileTypeChart?.labels || [], dashboard.value.fileTypeChart?.values || [], ['#1677ff', '#34c759', '#f7b500', '#8b5cf6'])
   renderDonut(qualityChart.value, dashboard.value.qualityChart || [])
   renderLine(trendChart.value, dashboard.value.trendChart || [])
-  renderHorizontalBar(fieldChart.value, (dashboard.value.fieldChart || []).map(i => i.name), (dashboard.value.fieldChart || []).map(i => i.value), '字段数（个）')
 }
 
 function renderVisualDashboardCharts() {
@@ -2285,7 +2299,6 @@ function chartElements() {
     fileTypeChart.value,
     qualityChart.value,
     trendChart.value,
-    fieldChart.value,
     analysisChart.value,
     visualFileTypeChart.value,
     visualQualityChart.value,
