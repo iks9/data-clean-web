@@ -18,6 +18,7 @@ public class CleanRequest {
     private String textCase = "none";
     private String defaultFieldType = "auto";
     private List<String> targetFields = new ArrayList<String>();
+    private List<ReplacementRule> replacementRules = new ArrayList<ReplacementRule>();
 
     public boolean isTrimSpaces() { return trimSpaces; }
     public void setTrimSpaces(boolean trimSpaces) { this.trimSpaces = trimSpaces; }
@@ -47,4 +48,6 @@ public class CleanRequest {
     public void setDefaultFieldType(String defaultFieldType) { this.defaultFieldType = defaultFieldType; }
     public List<String> getTargetFields() { return targetFields; }
     public void setTargetFields(List<String> targetFields) { this.targetFields = targetFields; }
+    public List<ReplacementRule> getReplacementRules() { return replacementRules; }
+    public void setReplacementRules(List<ReplacementRule> replacementRules) { this.replacementRules = replacementRules; }
 }

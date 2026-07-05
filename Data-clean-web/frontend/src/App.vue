@@ -257,6 +257,21 @@
                 <el-checkbox v-model="cleanRules.fillBlank">启用缺失值填充</el-checkbox>
                 <el-input v-model="cleanRules.fillValue" :disabled="!cleanRules.fillBlank" placeholder="缺失值填充值，例如：未知 / 0 / 无" />
               </div>
+              <div class="rule-group">
+                <h4>自定义替换</h4>
+                <div class="replacement-rule-list">
+                  <div v-for="(rule, index) in cleanRules.replacementRules" :key="index" class="replacement-rule-row">
+                    <el-select v-model="rule.fieldName" clearable placeholder="字段：空为全部">
+                      <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                    </el-select>
+                    <el-input v-model="rule.pattern" placeholder="正则，例如：\\s+" />
+                    <el-input v-model="rule.replacement" placeholder="替换为" />
+                    <el-switch v-model="rule.enabled" />
+                    <el-button link type="danger" @click="removeReplacementRule(index)">删除</el-button>
+                  </div>
+                </div>
+                <el-button plain @click="addReplacementRule">添加替换规则</el-button>
+              </div>
               <div class="form-row clean-actions">
                 <el-button type="primary" :loading="cleaning" @click="runClean">执行清洗</el-button>
                 <el-button @click="resetCleanRules">重置规则</el-button>
@@ -274,6 +289,7 @@
                 <div><span>缺失单元格</span><b>{{ selectedFile?.missingCells || 0 }}</b></div>
                 <div><span>日期标准化</span><b>{{ cleanResult.normalizedDates ?? 0 }}</b></div>
                 <div><span>数字标准化</span><b>{{ cleanResult.normalizedNumbers ?? 0 }}</b></div>
+                <div><span>自定义替换</span><b>{{ cleanResult.customReplacements ?? 0 }}</b></div>
                 <div><span>问题记录</span><b>{{ cleanResult.issueCount ?? 0 }}</b></div>
               </div>
               <div class="version-toolbar">
@@ -714,7 +730,8 @@ const cleanRules = reactive({
   targetSeparator: ',',
   textCase: 'none',
   defaultFieldType: 'auto',
-  targetFields: []
+  targetFields: [],
+  replacementRules: []
 })
 const templateForm = reactive({
   templateName: '',
@@ -1265,7 +1282,21 @@ function resetCleanRules() {
   cleanRules.textCase = 'none'
   cleanRules.defaultFieldType = 'auto'
   cleanRules.targetFields = []
+  cleanRules.replacementRules = []
   ElMessage.success('清洗规则已重置')
+}
+
+function addReplacementRule() {
+  cleanRules.replacementRules.push({
+    enabled: true,
+    fieldName: '',
+    pattern: '',
+    replacement: ''
+  })
+}
+
+function removeReplacementRule(index) {
+  cleanRules.replacementRules.splice(index, 1)
 }
 
 function openPreview(file) {

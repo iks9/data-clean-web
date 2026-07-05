@@ -430,6 +430,18 @@ body {
   margin: 12px 0 16px;
 }
 
+.replacement-rule-list {
+  display: grid;
+  gap: 10px;
+}
+
+.replacement-rule-row {
+  display: grid;
+  grid-template-columns: minmax(130px, .8fr) minmax(150px, 1fr) minmax(120px, .8fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
 .upload-box {
   margin-bottom: 16px;
 }
@@ -1099,6 +1111,7 @@ body {
   .clean-template-bar,
   .version-toolbar,
   .analysis-snapshot-bar,
+  .replacement-rule-row,
   .two-column,
   .clean-layout,
   .system-two-column,

@@ -3,6 +3,7 @@ package com.dataclean.service;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.LoginRequest;
+import com.dataclean.dto.ReplacementRule;
 import com.dataclean.config.RequestUserContext;
 import com.dataclean.entity.AnalysisSnapshot;
 import com.dataclean.entity.CleanRuleTemplate;
@@ -58,6 +59,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -586,6 +589,7 @@ public class DataService {
         int emptyRows = 0;
         int normalizedDates = 0;
         int normalizedNumbers = 0;
+        int customReplacements = 0;
         issueRepository.deleteByFileId(fileId);
         for (DataRow dbRow : dbRows) {
             Map<String, String> row = jsonToMap(dbRow.getRowJson());
@@ -635,6 +639,9 @@ public class DataService {
                 if (request.isNormalizeSeparators() && value != null && !structuredValue && ("auto".equals(fieldType) || "text".equals(fieldType))) {
                     value = normalizeSeparators(value, request.getTargetSeparator());
                 }
+                ReplacementResult replacementResult = applyReplacementRules(entry.getKey(), value, request.getReplacementRules());
+                value = replacementResult.value;
+                customReplacements += replacementResult.changed ? 1 : 0;
                 if (value != null && ("auto".equals(fieldType) || "text".equals(fieldType))) {
                     value = applyTextCase(value, request.getTextCase());
                 }
@@ -673,6 +680,7 @@ public class DataService {
         result.put("filledBlanks", filled);
         result.put("normalizedDates", normalizedDates);
         result.put("normalizedNumbers", normalizedNumbers);
+        result.put("customReplacements", customReplacements);
         result.put("issueCount", issues.size());
         result.put("cleanRows", cleaned.size());
         result.put("rules", request);
@@ -771,6 +779,41 @@ public class DataService {
         issue.setDetail(detail);
         issue.setCreatedAt(LocalDateTime.now());
         return issue;
+    }
+
+    private ReplacementResult applyReplacementRules(String fieldName, String value, List<ReplacementRule> rules) {
+        if (value == null || rules == null || rules.isEmpty()) {
+            return new ReplacementResult(value, false);
+        }
+        String current = value;
+        boolean changed = false;
+        for (ReplacementRule rule : rules) {
+            if (rule == null || !rule.isEnabled()) {
+                continue;
+            }
+            if (!replacementFieldMatches(fieldName, rule.getFieldName())) {
+                continue;
+            }
+            String pattern = rule.getPattern() == null ? "" : rule.getPattern().trim();
+            if (pattern.isEmpty()) {
+                continue;
+            }
+            try {
+                String next = Pattern.compile(pattern).matcher(current).replaceAll(rule.getReplacement() == null ? "" : rule.getReplacement());
+                if (!Objects.equals(current, next)) {
+                    current = next;
+                    changed = true;
+                }
+            } catch (PatternSyntaxException e) {
+                throw new IllegalArgumentException("自定义替换正则不合法：" + pattern);
+            }
+        }
+        return new ReplacementResult(current, changed);
+    }
+
+    private boolean replacementFieldMatches(String fieldName, String targetField) {
+        String target = targetField == null ? "" : targetField.trim();
+        return target.isEmpty() || "*".equals(target) || Objects.equals(fieldName, target);
     }
 
     public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {
@@ -1712,6 +1755,16 @@ public class DataService {
 
         private AggregateBucket(String label) {
             this.label = label;
+        }
+    }
+
+    private static class ReplacementResult {
+        private final String value;
+        private final boolean changed;
+
+        private ReplacementResult(String value, boolean changed) {
+            this.value = value;
+            this.changed = changed;
         }
     }
 }
