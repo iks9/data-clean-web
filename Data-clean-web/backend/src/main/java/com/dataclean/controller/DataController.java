@@ -4,6 +4,7 @@ import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
+import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.entity.CleanIssueRecord;
 import com.dataclean.entity.DataFile;
 import com.dataclean.entity.OperationLog;
@@ -137,6 +138,11 @@ public class DataController {
     @PostMapping("/files/{id}/versions/{versionId}/restore")
     public ApiResponse<Map<String, Object>> restoreFileVersion(@PathVariable Long id, @PathVariable Long versionId) throws Exception {
         return ApiResponse.ok(dataService.restoreFileVersion(id, versionId));
+    }
+
+    @PostMapping("/files/{id}/fields")
+    public ApiResponse<Map<String, Object>> applyFieldOperations(@PathVariable Long id, @RequestBody FieldOperationRequest request) throws Exception {
+        return ApiResponse.ok(dataService.applyFieldOperations(id, request));
     }
 
     @GetMapping("/files/{id}/clean/issues")

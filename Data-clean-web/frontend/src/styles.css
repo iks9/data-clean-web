@@ -436,6 +436,26 @@ body {
   gap: 10px;
 }
 
+.rename-rule-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.rename-rule-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(140px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.field-operation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .replacement-rule-row {
   display: grid;
   grid-template-columns: minmax(130px, .8fr) minmax(150px, 1fr) minmax(120px, .8fr) auto auto;
@@ -1129,6 +1149,7 @@ body {
   .clean-flow-bar,
   .version-toolbar,
   .analysis-snapshot-bar,
+  .rename-rule-row,
   .replacement-rule-row,
   .two-column,
   .clean-layout,

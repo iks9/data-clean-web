@@ -57,6 +57,7 @@ export const api = {
   profile: (id) => http.get(`/files/${id}/profile`),
   clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
   cleanPreview: (id, payload, size = 20) => http.post(`/files/${id}/clean/preview`, payload, { params: { size } }),
+  applyFieldOperations: (id, payload) => http.post(`/files/${id}/fields`, payload),
   fileVersions: (id) => http.get(`/files/${id}/versions`),
   restoreFileVersion: (id, versionId) => http.post(`/files/${id}/versions/${versionId}/restore`),
   cleanTemplates: () => http.get('/clean/templates'),

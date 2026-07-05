@@ -266,6 +266,25 @@
                 <el-input v-model="cleanRules.fillValue" :disabled="!cleanRules.fillBlank" placeholder="缺失值填充值，例如：未知 / 0 / 无" />
               </div>
               <div class="rule-group">
+                <h4>字段批量操作</h4>
+                <el-select v-model="fieldOperations.deleteFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="选择要删除的字段">
+                  <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                </el-select>
+                <div class="rename-rule-list">
+                  <div v-for="(rule, index) in fieldOperations.renameRules" :key="index" class="rename-rule-row">
+                    <el-select v-model="rule.source" clearable placeholder="原字段">
+                      <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
+                    </el-select>
+                    <el-input v-model="rule.target" placeholder="新字段名" />
+                    <el-button link type="danger" @click="removeRenameRule(index)">删除</el-button>
+                  </div>
+                </div>
+                <div class="field-operation-actions">
+                  <el-button plain @click="addRenameRule">添加重命名</el-button>
+                  <el-button plain type="primary" @click="runFieldOperations">执行字段操作</el-button>
+                </div>
+              </div>
+              <div class="rule-group">
                 <h4>自定义替换</h4>
                 <div class="replacement-rule-list">
                   <div v-for="(rule, index) in cleanRules.replacementRules" :key="index" class="replacement-rule-row">
@@ -765,6 +784,10 @@ const ruleFlowForm = reactive({
   flowName: '',
   description: ''
 })
+const fieldOperations = reactive({
+  deleteFields: [],
+  renameRules: []
+})
 const analysisForm = reactive({
   dimension: '',
   measure: '',
@@ -1139,6 +1162,47 @@ async function restoreSelectedVersion() {
     await handleFileSelect()
   } catch (e) {
     ElMessage.error(e.message || '文件版本恢复失败')
+  }
+}
+
+function addRenameRule() {
+  fieldOperations.renameRules.push({ source: '', target: '' })
+}
+
+function removeRenameRule(index) {
+  fieldOperations.renameRules.splice(index, 1)
+}
+
+async function runFieldOperations() {
+  if (!selectedFileId.value) {
+    ElMessage.warning('请先选择文件')
+    return
+  }
+  const renameFields = {}
+  fieldOperations.renameRules.forEach((rule) => {
+    const source = String(rule.source || '').trim()
+    const target = String(rule.target || '').trim()
+    if (source && target && source !== target) {
+      renameFields[source] = target
+    }
+  })
+  const payload = {
+    renameFields,
+    deleteFields: [...fieldOperations.deleteFields]
+  }
+  if (!Object.keys(renameFields).length && !payload.deleteFields.length) {
+    ElMessage.warning('请先配置重命名或删除字段')
+    return
+  }
+  try {
+    const result = await api.applyFieldOperations(selectedFileId.value, payload)
+    ElMessage.success(`字段操作完成：重命名 ${result.renamedFields} 个，删除 ${result.deletedFields} 个`)
+    fieldOperations.deleteFields = []
+    fieldOperations.renameRules = []
+    await refreshAll()
+    await handleFileSelect()
+  } catch (e) {
+    ElMessage.error(e.message || '字段操作失败')
   }
 }
 

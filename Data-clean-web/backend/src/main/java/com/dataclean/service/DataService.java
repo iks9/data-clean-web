@@ -3,6 +3,7 @@ package com.dataclean.service;
 import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
+import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.ReplacementRule;
 import com.dataclean.config.RequestUserContext;
@@ -871,6 +872,52 @@ public class DataService {
     }
 
     @Transactional
+    public Map<String, Object> applyFieldOperations(Long fileId, FieldOperationRequest request) throws Exception {
+        DataFile file = ownedFile(fileId);
+        Map<String, String> renameMap = normalizeRenameMap(request == null ? null : request.getRenameFields());
+        Set<String> deleteSet = normalizeFieldSet(request == null ? null : request.getDeleteFields());
+        if (renameMap.isEmpty() && deleteSet.isEmpty()) {
+            throw new IllegalArgumentException("请至少配置一个字段重命名或删除操作");
+        }
+        List<Map<String, String>> rows = rowsOf(fileId);
+        saveCurrentVersion(file, rows, "BEFORE_FIELD_OPERATION");
+        List<Map<String, String>> updated = new ArrayList<Map<String, String>>();
+        int affectedRows = 0;
+        for (Map<String, String> row : rows) {
+            Map<String, String> next = new LinkedHashMap<String, String>();
+            for (Map.Entry<String, String> entry : row.entrySet()) {
+                if (deleteSet.contains(entry.getKey())) {
+                    continue;
+                }
+                String targetName = renameMap.getOrDefault(entry.getKey(), entry.getKey());
+                targetName = uniqueFieldName(next, targetName);
+                next.put(targetName, entry.getValue());
+            }
+            if (!Objects.equals(row, next)) {
+                affectedRows++;
+            }
+            updated.add(next);
+        }
+        rowRepository.deleteByFileId(fileId);
+        issueRepository.deleteByFileId(fileId);
+        saveRows(fileId, updated);
+        file.setRowCount((long) updated.size());
+        file.setFieldCount(updated.isEmpty() ? 0 : updated.get(0).keySet().size());
+        file.setMissingCells(countMissing(updated));
+        file.setDuplicateRows(countDuplicates(updated));
+        file.setCleanedRows(updated.size());
+        file.setStatus("字段操作完成");
+        fileRepository.save(file);
+        recordAudit("APPLY_FIELD_OPERATIONS", "FILE", fileId, "字段操作：重命名 " + renameMap.size() + " 个，删除 " + deleteSet.size() + " 个");
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("renamedFields", renameMap.size());
+        result.put("deletedFields", deleteSet.size());
+        result.put("affectedRows", affectedRows);
+        return result;
+    }
+
+    @Transactional
     public Map<String, Object> restoreFileVersion(Long fileId, Long versionId) throws Exception {
         DataFile file = ownedFile(fileId);
         DataFileVersion version = versionRepository.findByIdAndFileIdAndOwnerUsername(versionId, fileId, file.getOwnerUsername())
@@ -1303,6 +1350,51 @@ public class DataService {
         version.setRowsJson(mapper.writeValueAsString(rows));
         version.setCreatedAt(LocalDateTime.now());
         return versionRepository.save(version);
+    }
+
+    private Map<String, String> normalizeRenameMap(Map<String, String> renameFields) {
+        Map<String, String> result = new LinkedHashMap<String, String>();
+        if (renameFields == null) {
+            return result;
+        }
+        for (Map.Entry<String, String> entry : renameFields.entrySet()) {
+            String source = entry.getKey() == null ? "" : entry.getKey().trim();
+            String target = entry.getValue() == null ? "" : entry.getValue().trim();
+            if (source.isEmpty() || target.isEmpty() || source.equals(target)) {
+                continue;
+            }
+            if (target.length() > 80) {
+                throw new IllegalArgumentException("字段名称不能超过 80 个字符");
+            }
+            result.put(source, cleanHeader(target));
+        }
+        return result;
+    }
+
+    private Set<String> normalizeFieldSet(List<String> fields) {
+        Set<String> result = new LinkedHashSet<String>();
+        if (fields == null) {
+            return result;
+        }
+        for (String field : fields) {
+            if (field != null && !field.trim().isEmpty()) {
+                result.add(field.trim());
+            }
+        }
+        return result;
+    }
+
+    private String uniqueFieldName(Map<String, String> row, String fieldName) {
+        if (!row.containsKey(fieldName)) {
+            return fieldName;
+        }
+        int index = 2;
+        String candidate = fieldName + "_" + index;
+        while (row.containsKey(candidate)) {
+            index++;
+            candidate = fieldName + "_" + index;
+        }
+        return candidate;
     }
 
     private List<Long> normalizeIds(List<Long> fileIds) {
