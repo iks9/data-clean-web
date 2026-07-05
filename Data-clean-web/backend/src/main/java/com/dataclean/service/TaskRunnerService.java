@@ -20,7 +20,7 @@ import java.util.Map;
 public class TaskRunnerService {
     private final TaskRecordRepository taskRepository;
     private final DataService dataService;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     @Value("${app.task-output-dir:runtime/task-outputs}")
     private String taskOutputDir;

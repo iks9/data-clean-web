@@ -20,7 +20,7 @@ import java.util.Map;
 public class TaskService {
     private final TaskRecordRepository taskRepository;
     private final TaskRunnerService taskRunnerService;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     public TaskService(TaskRecordRepository taskRepository, TaskRunnerService taskRunnerService) {
         this.taskRepository = taskRepository;

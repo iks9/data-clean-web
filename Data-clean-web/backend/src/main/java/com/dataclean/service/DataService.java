@@ -88,7 +88,7 @@ public class DataService {
     private final CleanRuleFlowRepository ruleFlowRepository;
     private final CleanIssueRecordRepository issueRepository;
     private final AuthTokenService tokenService;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     private final SecureRandom secureRandom = new SecureRandom();
     private final LocalDateTime startedAt = LocalDateTime.now();
 
