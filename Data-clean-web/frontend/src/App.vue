@@ -1137,17 +1137,21 @@ async function downloadTask(row) {
   if (!row?.id || !row.downloadable) return
   try {
     const blob = await api.taskDownload(row.id)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = row.resultFileName || `task-${row.id}`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    saveBlobFile(blob, row.resultFileName || `task-${row.id}`)
   } catch (e) {
     ElMessage.error(e.message || '下载任务结果失败')
   }
+}
+
+function saveBlobFile(blob, fileName) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 
 async function refreshSystem(showMessage = true) {
@@ -1423,12 +1427,18 @@ async function runFieldOperations() {
   }
 }
 
-function exportCleanIssues() {
+async function exportCleanIssues() {
   if (!selectedFileId.value) {
     ElMessage.warning('请先选择文件')
     return
   }
-  window.open(api.cleanIssuesExportUrl(selectedFileId.value), '_blank')
+  try {
+    const blob = await api.cleanIssuesExport(selectedFileId.value)
+    const fileName = `${selectedFile.value?.fileName || 'data'}_clean_issues.csv`
+    saveBlobFile(blob, fileName)
+  } catch (e) {
+    ElMessage.error(e.message || '导出问题记录失败')
+  }
 }
 
 async function loadCleanTemplates() {

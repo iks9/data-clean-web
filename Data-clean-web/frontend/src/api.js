@@ -82,6 +82,7 @@ export const api = {
   exportUrl: (id) => `${API_BASE}/files/${id}/export`,
   exportExcelUrl: (id) => `${API_BASE}/files/${id}/export/excel`,
   batchExportUrl: (ids) => `${API_BASE}/files/export/batch?${ids.map(id => `ids=${encodeURIComponent(id)}`).join('&')}`,
+  cleanIssuesExport: (id) => http.get(`/files/${id}/clean/issues/export`, { responseType: 'blob' }),
   cleanIssuesExportUrl: (id) => `${API_BASE}/files/${id}/clean/issues/export`,
   analysisSnapshots: (id) => http.get(`/files/${id}/analysis/snapshots`),
   reportExportUrl: (id) => `${API_BASE}/files/${id}/report/export`
