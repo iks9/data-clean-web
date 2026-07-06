@@ -426,14 +426,6 @@ body {
   margin-top: 14px;
 }
 
-.analysis-snapshot-bar {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto;
-  gap: 10px;
-  align-items: center;
-  margin: 12px 0 16px;
-}
-
 .replacement-rule-list {
   display: grid;
   gap: 12px;
@@ -985,6 +977,11 @@ body {
   min-height: 590px;
 }
 
+.analysis-layout > .wide-panel {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
 .analysis-summary {
   display: flex;
   flex-wrap: wrap;
@@ -1020,6 +1017,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.analysis-insight {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  color: #1f2937;
+  background: linear-gradient(90deg, #f8fbff, #ffffff);
+  border: 1px solid #e5eaf3;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .analysis-summary span {
@@ -1406,7 +1414,6 @@ body {
   .clean-template-bar,
   .clean-flow-bar,
   .version-toolbar,
-  .analysis-snapshot-bar,
   .rename-rule-row,
   .clean-option-grid,
   .replacement-rule-fields,

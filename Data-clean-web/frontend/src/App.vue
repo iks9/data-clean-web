@@ -516,7 +516,7 @@
 
         <template v-if="active === 'analysis'">
           <div class="analysis-layout">
-            <Panel title="图表配置">
+            <Panel title="分析设置">
               <div v-if="!selectedFileId" class="empty-module compact">
                 <b>暂无可分析文件</b>
                 <span>上传数据后可按字段生成柱状图、折线图或饼图。</span>
@@ -524,19 +524,8 @@
               </div>
               <template v-else>
               <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleFileSelect" />
-              <div class="analysis-snapshot-bar">
-                <el-select v-model="selectedAnalysisSnapshotId" clearable placeholder="选择历史分析">
-                  <el-option
-                    v-for="snapshot in analysisSnapshots"
-                    :key="snapshot.id"
-                    :label="`${snapshot.dimension} / ${snapshot.aggregate} / ${formatDateTime(snapshot.createdAt)}`"
-                    :value="snapshot.id"
-                  />
-                </el-select>
-                <el-button plain :disabled="!selectedAnalysisSnapshotId" @click="applyAnalysisSnapshot">加载快照</el-button>
-              </div>
               <el-form label-position="top">
-                <el-form-item label="维度字段">
+                <el-form-item label="按哪个字段分组">
                   <el-select v-model="analysisForm.dimension" filterable clearable reserve-keyword placeholder="选择分类/日期字段">
                     <el-option
                       v-for="field in dimensionFields"
@@ -547,7 +536,7 @@
                   </el-select>
                 </el-form-item>
                 <div class="analysis-hint" v-if="analysisHint">{{ analysisHint }}</div>
-                <el-form-item label="指标字段">
+                <el-form-item label="统计哪个数值">
                   <el-select v-model="analysisForm.measure" filterable clearable reserve-keyword :disabled="analysisForm.aggregate === 'count'" placeholder="选择数值字段">
                     <el-option
                       v-for="field in measureFields"
@@ -557,15 +546,16 @@
                     />
                   </el-select>
                 </el-form-item>
-                <el-form-item label="聚合方式">
+                <el-form-item label="统计方式">
                   <el-radio-group v-model="analysisForm.aggregate" @change="handleAggregateChange">
                     <el-radio-button value="count">计数</el-radio-button>
                     <el-radio-button value="sum">求和</el-radio-button>
                     <el-radio-button value="avg">平均值</el-radio-button>
                   </el-radio-group>
                 </el-form-item>
-                <el-form-item label="图表类型">
+                <el-form-item label="图表展示">
                   <el-radio-group v-model="chartType">
+                    <el-radio-button value="auto">智能推荐</el-radio-button>
                     <el-radio-button value="bar">柱状图</el-radio-button>
                     <el-radio-button value="horizontalBar">横向条形</el-radio-button>
                     <el-radio-button value="line">折线图</el-radio-button>
@@ -591,33 +581,35 @@
                 </div>
                 <el-checkbox v-model="analysisForm.showLabel" class="analysis-label-switch">显示数值标签</el-checkbox>
                 <div class="analysis-actions">
-                  <el-button type="primary" @click="loadAnalysis">生成图表</el-button>
-                  <el-button plain @click="resetAnalysisConfig">重置配置</el-button>
-                  <el-button plain :disabled="!analysisRows.length" @click="downloadAnalysisChart">下载图表</el-button>
+                  <el-button type="primary" @click="loadAnalysis">查看结果</el-button>
+                  <el-button plain @click="resetAnalysisConfig">重置</el-button>
+                  <el-button plain :disabled="!analysisRows.length" @click="downloadAnalysisChart">下载图片</el-button>
                 </div>
               </el-form>
               </template>
             </Panel>
-            <Panel v-if="selectedFileId" title="可视化图表" class="analysis-chart-panel">
+            <Panel v-if="selectedFileId" title="分析结果" class="analysis-chart-panel">
               <div v-if="analysisRows.length" class="analysis-kpis">
-                <div><span>统计合计</span><b>{{ analysisStats.total }}</b></div>
-                <div><span>最高分类</span><b>{{ analysisStats.maxLabel }}</b></div>
-                <div><span>最高值</span><b>{{ analysisStats.maxValue }}</b></div>
-                <div><span>展示分类</span><b>{{ analysisRows.length }}</b></div>
+                <div><span>总量</span><b>{{ analysisStats.total }}</b></div>
+                <div><span>最多的是</span><b>{{ analysisStats.maxLabel }}</b></div>
+                <div><span>最大值</span><b>{{ analysisStats.maxValue }}</b></div>
+                <div><span>展示项</span><b>{{ analysisRows.length }}</b></div>
               </div>
+              <div v-if="analysisRows.length" class="analysis-insight">{{ analysisInsightText }}</div>
               <div class="analysis-summary">
                 <span>维度：{{ analysisResult.dimension || analysisForm.dimension || '-' }}</span>
-                <span>指标：{{ analysisForm.aggregate === 'count' ? '记录数' : (analysisResult.measure || analysisForm.measure || '-') }}</span>
-                <span>分类：{{ analysisResult.displayGroups || 0 }}/{{ analysisResult.totalGroups || 0 }}</span>
+                <span>统计：{{ analysisForm.aggregate === 'count' ? '记录数' : (analysisResult.measure || analysisForm.measure || '-') }}</span>
+                <span>展示：{{ analysisResult.displayGroups || 0 }}/{{ analysisResult.totalGroups || 0 }}</span>
                 <span>排序：{{ sortOrderLabel }}</span>
+                <span>图表：{{ resolvedAnalysisChartTypeLabel }}</span>
               </div>
               <div v-if="!analysisRows.length" class="empty-module compact">
                 <b>暂无分析结果</b>
-                <span>选择维度字段后点击“生成图表”，系统会按分类汇总数据。</span>
+                <span>选择一个分组字段后点击“查看结果”，系统会自动汇总并选择合适图表。</span>
               </div>
               <div v-else ref="analysisChart" class="big-chart"></div>
             </Panel>
-            <Panel v-if="selectedFileId && analysisRows.length" title="分析明细" class="wide-panel">
+            <Panel v-if="selectedFileId && analysisRows.length" title="排行榜明细" class="wide-panel">
               <el-table :data="analysisRows" border class="data-table" height="360">
                 <el-table-column prop="rank" label="排名" width="80" />
                 <el-table-column prop="label" label="分类" min-width="180" />
@@ -934,10 +926,8 @@ const taskLoading = ref(false)
 const profile = ref({ fields: [] })
 const health = ref({})
 const maintenanceResult = ref(null)
-const chartType = ref('bar')
+const chartType = ref('auto')
 const analysisResult = ref({})
-const analysisSnapshots = ref([])
-const selectedAnalysisSnapshotId = ref(null)
 const authForm = reactive({
   username: localStorage.getItem('lastUsername') || 'admin',
   nickname: '',
@@ -1060,6 +1050,18 @@ const analysisStats = computed(() => {
     maxValue: max.value
   }
 })
+const analysisInsightText = computed(() => {
+  if (!analysisRows.value.length) return ''
+  const total = Number(analysisStats.value.total || 0)
+  const maxValue = Number(analysisStats.value.maxValue || 0)
+  const rate = total > 0 ? Math.round((maxValue / total) * 100) : 0
+  const dimension = analysisResult.value.dimension || analysisForm.dimension || '当前字段'
+  const other = analysisRows.value.find(row => String(row.label) === '其他')
+  const otherText = other && total > 0 && Number(other.value || 0) / total > 0.3
+    ? ' “其他”占比较高，说明未展开的分类较多，可以增加展示数量继续查看。'
+    : ''
+  return `按${dimension}分组后，${analysisStats.value.maxLabel}最高，占比约${rate}%。${otherText}`
+})
 const aggregateLabel = computed(() => {
   if (analysisForm.aggregate === 'sum') return '求和值'
   if (analysisForm.aggregate === 'avg') return '平均值'
@@ -1069,6 +1071,11 @@ const sortOrderLabel = computed(() => {
   if (analysisForm.sortOrder === 'asc') return '数值升序'
   if (analysisForm.sortOrder === 'name') return '分类名称'
   return '数值降序'
+})
+const resolvedAnalysisChartTypeLabel = computed(() => {
+  if (!analysisRows.value.length) return chartTypeLabel(chartType.value)
+  const resolved = resolveAnalysisChartType(analysisResult.value.labels || [], analysisResult.value.values || [])
+  return chartType.value === 'auto' ? `智能推荐：${chartTypeLabel(resolved)}` : chartTypeLabel(resolved)
 })
 const memoryRate = computed(() => clampPercent(health.value.memoryUsedRate))
 const diskRate = computed(() => clampPercent(health.value.diskUsedRate))
@@ -1294,7 +1301,6 @@ function switchPage(key) {
     if (key === 'clean') await loadCleanRuleFlows()
     if (key === 'analysis') {
       await handleFileSelect()
-      await loadAnalysisSnapshots()
       await loadAnalysis()
     }
     if (key === 'report') reportReady.value = false
@@ -1514,7 +1520,6 @@ async function handleFileSelect() {
 
 async function handleAnalysisFileSelect() {
   await handleFileSelect()
-  await loadAnalysisSnapshots()
 }
 
 function selectAllCleanFields() {
@@ -1842,35 +1847,6 @@ async function loadAnalysis() {
   analysisResult.value = normalizeAnalysisData(data)
   await nextTick()
   renderAnalysisChart(analysisResult.value.labels || [], analysisResult.value.values || [])
-  await loadAnalysisSnapshots()
-}
-
-async function loadAnalysisSnapshots() {
-  if (!selectedFileId.value) {
-    analysisSnapshots.value = []
-    selectedAnalysisSnapshotId.value = null
-    return
-  }
-  try {
-    analysisSnapshots.value = await api.analysisSnapshots(selectedFileId.value)
-    if (selectedAnalysisSnapshotId.value && !analysisSnapshots.value.some(item => item.id === selectedAnalysisSnapshotId.value)) {
-      selectedAnalysisSnapshotId.value = null
-    }
-  } catch (e) {
-    analysisSnapshots.value = []
-  }
-}
-
-async function applyAnalysisSnapshot() {
-  const snapshot = analysisSnapshots.value.find(item => item.id === selectedAnalysisSnapshotId.value)
-  if (!snapshot) return
-  analysisForm.dimension = snapshot.dimension || analysisForm.dimension
-  analysisForm.measure = snapshot.measure || analysisForm.measure
-  analysisForm.aggregate = snapshot.aggregate || analysisForm.aggregate
-  analysisResult.value = normalizeAnalysisData(snapshot)
-  await nextTick()
-  renderAnalysisChart(analysisResult.value.labels || [], analysisResult.value.values || [])
-  ElMessage.success('分析快照已加载')
 }
 
 function normalizeAnalysisData(data) {
@@ -2016,7 +1992,7 @@ function resetAnalysisConfig() {
   analysisForm.limit = 15
   analysisForm.sortOrder = 'desc'
   analysisForm.showLabel = true
-  chartType.value = 'bar'
+  chartType.value = 'auto'
   analysisResult.value = {}
   applyAnalysisDefaults()
   nextTick(() => renderAnalysisChart([], []))
@@ -2553,11 +2529,12 @@ function renderAnalysisChart(labels, values) {
     chart.setOption(emptyChartOption(), true)
     return
   }
+  const resolvedChartType = resolveAnalysisChartType(labels, values)
   const common = {
     color: ['#1677ff', '#34c759', '#f7b500', '#8b5cf6', '#ff6b6b'],
-    tooltip: { trigger: chartType.value === 'pie' ? 'item' : 'axis' }
+    tooltip: { trigger: resolvedChartType === 'pie' ? 'item' : 'axis' }
   }
-  if (chartType.value === 'pie') {
+  if (resolvedChartType === 'pie') {
     chart.setOption({
       ...common,
       legend: { bottom: 0, left: 'center', itemWidth: 10, itemHeight: 10, textStyle: { color: '#4b5563' } },
@@ -2572,7 +2549,7 @@ function renderAnalysisChart(labels, values) {
     }, true)
     return
   }
-  if (chartType.value === 'horizontalBar') {
+  if (resolvedChartType === 'horizontalBar') {
     chart.setOption({
       ...common,
       grid: { left: 92, right: 42, top: 36, bottom: labels.length > 12 ? 56 : 30 },
@@ -2618,15 +2595,59 @@ function renderAnalysisChart(labels, values) {
     yAxis: { type: 'value' },
     series: [{
       name: '分析结果',
-      type: chartType.value,
-      smooth: chartType.value === 'line',
+      type: resolvedChartType,
+      smooth: resolvedChartType === 'line',
       data: values,
       label: { show: analysisForm.showLabel, position: 'top' },
       barWidth: 34,
-      areaStyle: chartType.value === 'line' ? { color: 'rgba(22,119,255,.12)' } : undefined,
-      itemStyle: { color: '#1677ff', borderRadius: chartType.value === 'bar' ? [6, 6, 0, 0] : 0 }
+      areaStyle: resolvedChartType === 'line' ? { color: 'rgba(22,119,255,.12)' } : undefined,
+      itemStyle: { color: '#1677ff', borderRadius: resolvedChartType === 'bar' ? [6, 6, 0, 0] : 0 }
     }]
   }, true)
+}
+
+function resolveAnalysisChartType(labels, values) {
+  if (chartType.value !== 'auto') {
+    return chartType.value
+  }
+  return recommendAnalysisChartType(labels, values)
+}
+
+function chartTypeLabel(type) {
+  if (type === 'horizontalBar') return '横向条形'
+  if (type === 'line') return '折线图'
+  if (type === 'pie') return '饼图'
+  if (type === 'auto') return '智能推荐'
+  return '柱状图'
+}
+
+function recommendAnalysisChartType(labels, values) {
+  const safeLabels = labels || []
+  const count = safeLabels.length
+  if (count <= 0) return 'bar'
+  const maxLabelLength = Math.max(...safeLabels.map(label => String(label || '').length))
+  const hasOtherGroup = safeLabels.some(label => String(label || '') === '其他')
+  const dateLikeLabels = safeLabels.filter(label => isDateLikeLabel(label)).length
+  const dimensionName = String(analysisForm.dimension || '').toLowerCase()
+  const dateDimension = /日期|时间|月份|年份|date|time|month|year/.test(dimensionName)
+  if (hasOtherGroup && count > 8) return 'horizontalBar'
+  if ((dateDimension || dateLikeLabels >= Math.max(2, Math.ceil(count * 0.55))) && count >= 3) return 'line'
+  if (count <= 6 && !hasDominantValue(values)) return 'pie'
+  if (count > 10 || maxLabelLength > 8) return 'horizontalBar'
+  return 'bar'
+}
+
+function isDateLikeLabel(label) {
+  const value = String(label || '').trim()
+  return /^\d{4}[-/.年]\d{1,2}([-/月.]\d{1,2})?/.test(value) || /^\d{1,2}[-/]\d{1,2}$/.test(value)
+}
+
+function hasDominantValue(values) {
+  const numbers = (values || []).map(value => Number(value || 0)).filter(value => value > 0)
+  if (!numbers.length) return false
+  const total = numbers.reduce((sum, value) => sum + value, 0)
+  const max = Math.max(...numbers)
+  return total > 0 && max / total > 0.72
 }
 
 function renderPie(el, labels, values, colors) {

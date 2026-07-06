@@ -1276,7 +1276,7 @@ public class DataService {
     }
 
     public Map<String, Object> analysis(Long fileId, String dimension, String measure, String aggregate, int limit) throws Exception {
-        DataFile file = ownedFile(fileId);
+        ownedFile(fileId);
         List<Map<String, String>> rows = rowsOf(fileId);
         if (rows.isEmpty()) {
             return chartData(Collections.<String>emptyList(), Collections.<Number>emptyList());
@@ -1341,8 +1341,6 @@ public class DataService {
         if (("sum".equals(agg) || "avg".equals(agg)) && numericTotal == 0) {
             result.put("warning", "当前指标字段不是数值型字段，不能进行求和或平均值统计。");
         }
-        AnalysisSnapshot snapshot = saveAnalysisSnapshot(file, dimension, measure, agg, labels, values, grouped.size(), labels.size(), numericTotal > 0);
-        result.put("snapshotId", snapshot.getId());
         recordAudit("ANALYZE_FILE", "FILE", fileId, "分析文件维度：" + dimension + "，聚合：" + agg);
         return result;
     }
