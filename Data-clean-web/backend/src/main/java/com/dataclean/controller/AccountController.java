@@ -6,6 +6,7 @@ import com.dataclean.dto.PasswordChangeRequest;
 import com.dataclean.service.DataService;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -20,6 +21,11 @@ public class AccountController {
     @GetMapping("/me")
     public ApiResponse<Map<String, Object>> currentAccount() {
         return ApiResponse.ok(dataService.currentAccount());
+    }
+
+    @GetMapping("/roles")
+    public ApiResponse<List<Map<String, Object>>> roles() {
+        return ApiResponse.ok(dataService.accountRoles());
     }
 
     @PutMapping("/me")

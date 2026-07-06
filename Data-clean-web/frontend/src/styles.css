@@ -1191,6 +1191,11 @@ body {
   border-radius: 8px;
 }
 
+.permission-list div.active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
 .module-status b,
 .permission-list b {
   display: block;
@@ -1263,11 +1268,27 @@ body {
 }
 
 .simple-account {
-  grid-template-columns: repeat(2, minmax(320px, 420px));
+  grid-template-columns: minmax(520px, 1.35fr) minmax(360px, .85fr);
+  align-items: start;
 }
 
+.simple-account > .panel:first-child,
 .account-profile-panel {
   grid-row: span 2;
+}
+
+.simple-account > .panel {
+  min-width: 0;
+}
+
+.simple-account > .panel:first-child .account-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+
+.simple-account > .panel:first-child .account-actions {
+  grid-column: 1 / -1;
 }
 
 .account-head {
@@ -1419,6 +1440,7 @@ body {
 
 .permission-list {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1451,8 +1473,7 @@ body {
   .concat-rule-fields,
   .two-column,
   .clean-layout,
-  .system-two-column,
-  .account-layout {
+  .system-two-column {
     grid-template-columns: 1fr;
   }
 
@@ -1479,10 +1500,6 @@ body {
     grid-row: auto;
   }
 
-  .account-meta {
-    grid-template-columns: 1fr;
-  }
-
   .toolbar-line {
     align-items: stretch;
     flex-direction: column;
@@ -1491,6 +1508,20 @@ body {
   .batch-toolbar {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 1100px) {
+  .simple-account,
+  .simple-account > .panel:first-child .account-form,
+  .account-meta,
+  .permission-list {
+    grid-template-columns: 1fr;
+  }
+
+  .simple-account > .panel:first-child,
+  .account-profile-panel {
+    grid-row: auto;
   }
 }
 

@@ -81,6 +81,11 @@ public class DataService {
     private static final int PROFILE_SAMPLE_LIMIT = 5000;
     private static final int CLEAN_BATCH_SIZE = 1000;
     private static final int ISSUE_BATCH_SIZE = 500;
+    private static final String ROLE_SUPER_ADMIN = "SUPER_ADMIN";
+    private static final String ROLE_ADMIN = "ADMIN";
+    private static final String ROLE_DATA_ANALYST = "DATA_ANALYST";
+    private static final String ROLE_READONLY = "READONLY";
+    private static final String ROLE_VISITOR = "VISITOR";
     private final DataFileRepository fileRepository;
     private final DataFileVersionRepository versionRepository;
     private final DataRowRepository rowRepository;
@@ -165,7 +170,7 @@ public class DataService {
         user.setPasswordSalt(salt);
         user.setPasswordHash(hashPassword(password, salt));
         user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), username));
-        user.setRole("USER");
+        user.setRole(ROLE_DATA_ANALYST);
         user.setCreatedAt(LocalDateTime.now());
         user.setLastLoginAt(LocalDateTime.now());
         String token = issueToken(user);
@@ -196,6 +201,10 @@ public class DataService {
     public Map<String, Object> updateAccount(AccountUpdateRequest request) {
         UserAccount user = currentUser();
         user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), user.getUsername()));
+        user.setPhone(normalizeOptionalText(request == null ? null : request.getPhone(), 30, "手机号"));
+        user.setEmail(normalizeEmail(request == null ? null : request.getEmail()));
+        user.setAvatarUrl(normalizeOptionalText(request == null ? null : request.getAvatarUrl(), 300, "头像地址"));
+        user.setDepartment(normalizeOptionalText(request == null ? null : request.getDepartment(), 80, "部门"));
         UserAccount saved = userRepository.save(user);
         recordAudit("UPDATE_ACCOUNT", "USER", saved.getId(), "更新账号资料");
         return accountPayload(saved);
@@ -236,12 +245,33 @@ public class DataService {
         data.put("id", user.getId());
         data.put("username", user.getUsername());
         data.put("nickname", user.getNickname());
-        data.put("role", user.getRole());
-        data.put("roleLabel", "ADMIN".equalsIgnoreCase(user.getRole()) ? "系统管理员" : "普通用户");
+        data.put("phone", user.getPhone());
+        data.put("email", user.getEmail());
+        data.put("avatarUrl", user.getAvatarUrl());
+        data.put("department", user.getDepartment());
+        data.put("role", normalizeRole(user.getRole()));
+        data.put("roleLabel", roleLabel(user.getRole()));
         data.put("createdAt", user.getCreatedAt());
         data.put("lastLoginAt", user.getLastLoginAt());
         data.put("apiTokenIssuedAt", user.getApiTokenIssuedAt());
         return data;
+    }
+
+    public List<Map<String, Object>> accountRoles() {
+        List<Map<String, Object>> roles = new ArrayList<Map<String, Object>>();
+        roles.add(rolePayload(ROLE_SUPER_ADMIN, "超级管理员", "拥有平台全部菜单和接口权限，可进行系统管理"));
+        roles.add(rolePayload(ROLE_DATA_ANALYST, "数据分析师", "可上传、清洗、分析、导出本人数据"));
+        roles.add(rolePayload(ROLE_READONLY, "只读用户", "可查看数据、分析结果和报告，不允许写入或导出"));
+        roles.add(rolePayload(ROLE_VISITOR, "普通访客", "仅可查看首页、文件列表和基础预览"));
+        return roles;
+    }
+
+    private Map<String, Object> rolePayload(String role, String label, String description) {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("role", role);
+        item.put("label", label);
+        item.put("description", description);
+        return item;
     }
 
     private void recordAudit(String action, String targetType, Long targetId, String detail) {
@@ -303,6 +333,56 @@ public class DataService {
             throw new IllegalArgumentException("显示名称不能超过 32 位");
         }
         return value;
+    }
+
+    private String normalizeOptionalText(String value, int maxLength, String fieldName) {
+        String text = value == null ? "" : value.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (text.length() > maxLength) {
+            throw new IllegalArgumentException(fieldName + "不能超过 " + maxLength + " 位");
+        }
+        return text;
+    }
+
+    private String normalizeEmail(String email) {
+        String value = normalizeOptionalText(email, 120, "邮箱");
+        if (value == null) {
+            return null;
+        }
+        if (!value.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new IllegalArgumentException("邮箱格式不正确");
+        }
+        return value;
+    }
+
+    private String normalizeRole(String role) {
+        String value = role == null ? "" : role.trim().toUpperCase();
+        if (ROLE_SUPER_ADMIN.equals(value) || ROLE_ADMIN.equals(value)) {
+            return ROLE_SUPER_ADMIN;
+        }
+        if (ROLE_READONLY.equals(value)) {
+            return ROLE_READONLY;
+        }
+        if (ROLE_VISITOR.equals(value)) {
+            return ROLE_VISITOR;
+        }
+        return ROLE_DATA_ANALYST;
+    }
+
+    private String roleLabel(String role) {
+        String value = normalizeRole(role);
+        if (ROLE_SUPER_ADMIN.equals(value)) {
+            return "超级管理员";
+        }
+        if (ROLE_READONLY.equals(value)) {
+            return "只读用户";
+        }
+        if (ROLE_VISITOR.equals(value)) {
+            return "普通访客";
+        }
+        return "数据分析师";
     }
 
     private void validatePassword(String password) {

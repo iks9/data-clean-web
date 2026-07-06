@@ -51,7 +51,7 @@
         </div>
       </div>
       <nav class="nav">
-        <button v-for="item in menus" :key="item.key" :class="{ active: active === item.key }" @click="switchPage(item.key)">
+        <button v-for="item in visibleMenus" :key="item.key" :class="{ active: active === item.key }" @click="switchPage(item.key)">
           <el-icon><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
         </button>
@@ -69,7 +69,7 @@
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
           <el-badge :value="8" class="badge"><el-button circle :icon="Bell" /></el-badge>
-          <el-avatar :size="40" class="avatar">A</el-avatar>
+          <el-avatar :size="40" class="avatar" :src="accountForm.avatarUrl || undefined">{{ accountInitial }}</el-avatar>
           <span class="user">{{ accountForm.nickname || accountForm.username }}</span>
           <el-button plain size="small" @click="logout">退出</el-button>
         </div>
@@ -808,7 +808,7 @@
           <div class="account-layout simple-account">
             <Panel title="账号资料">
               <div class="account-head compact">
-                <el-avatar :size="56" class="avatar">{{ accountInitial }}</el-avatar>
+                <el-avatar :size="56" class="avatar" :src="accountForm.avatarUrl || undefined">{{ accountInitial }}</el-avatar>
                 <div>
                   <h3>{{ accountForm.nickname || 'admin' }}</h3>
                   <p>{{ accountForm.username }} / {{ accountForm.roleLabel || '普通用户' }}</p>
@@ -825,6 +825,18 @@
                 </el-form-item>
                 <el-form-item label="显示名称">
                   <el-input v-model="accountForm.nickname" placeholder="请输入显示名称" />
+                </el-form-item>
+                <el-form-item label="手机号">
+                  <el-input v-model="accountForm.phone" clearable placeholder="请输入手机号" />
+                </el-form-item>
+                <el-form-item label="邮箱">
+                  <el-input v-model="accountForm.email" clearable placeholder="请输入邮箱" />
+                </el-form-item>
+                <el-form-item label="部门">
+                  <el-input v-model="accountForm.department" clearable placeholder="请输入部门或业务线" />
+                </el-form-item>
+                <el-form-item label="头像地址">
+                  <el-input v-model="accountForm.avatarUrl" clearable placeholder="请输入头像图片地址，可选" />
                 </el-form-item>
                 <div class="account-actions">
                   <el-button type="primary" :loading="accountSaving" @click="saveAccount">保存资料</el-button>
@@ -848,6 +860,15 @@
               </el-form>
               <p class="account-tip">修改成功后会重新签发登录令牌，当前页面会自动保持登录。</p>
             </Panel>
+
+            <Panel title="角色权限">
+              <div class="permission-list">
+                <div v-for="role in accountRoles" :key="role.role" :class="{ active: role.role === currentRole }">
+                  <b>{{ role.label }}</b>
+                  <span>{{ role.description }}</span>
+                </div>
+              </div>
+            </Panel>
           </div>
         </template>
       </section>
@@ -870,15 +891,15 @@ import Panel from './components/Panel.vue'
 import ToolbarFileSelect from './components/ToolbarFileSelect.vue'
 
 const menus = [
-  { key: 'dashboard', label: '首页概览', icon: HomeFilled },
-  { key: 'upload', label: '文件上传', icon: Upload },
-  { key: 'preview', label: '数据预览', icon: View },
-  { key: 'clean', label: '数据清洗', icon: MagicStick },
-  { key: 'analysis', label: '统计分析', icon: Histogram },
-  { key: 'report', label: '分析报告', icon: Document },
-  { key: 'tasks', label: '任务中心', icon: Document },
-  { key: 'system', label: '系统管理', icon: Setting },
-  { key: 'account', label: '账号管理', icon: User }
+  { key: 'dashboard', label: '首页概览', icon: HomeFilled, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST', 'READONLY', 'VISITOR'] },
+  { key: 'upload', label: '文件上传', icon: Upload, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST'] },
+  { key: 'preview', label: '数据预览', icon: View, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST', 'READONLY', 'VISITOR'] },
+  { key: 'clean', label: '数据清洗', icon: MagicStick, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST'] },
+  { key: 'analysis', label: '统计分析', icon: Histogram, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST', 'READONLY'] },
+  { key: 'report', label: '分析报告', icon: Document, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST', 'READONLY'] },
+  { key: 'tasks', label: '任务中心', icon: Document, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST'] },
+  { key: 'system', label: '系统管理', icon: Setting, roles: ['SUPER_ADMIN', 'ADMIN'] },
+  { key: 'account', label: '账号管理', icon: User, roles: ['SUPER_ADMIN', 'ADMIN', 'DATA_ANALYST', 'READONLY', 'VISITOR'] }
 ]
 
 const active = ref('dashboard')
@@ -944,6 +965,10 @@ const accountForm = reactive({
   nickname: localStorage.getItem('accountNickname') || 'admin',
   role: '',
   roleLabel: '',
+  phone: '',
+  email: '',
+  avatarUrl: '',
+  department: '',
   createdAt: '',
   lastLoginAt: '',
   apiTokenIssuedAt: ''
@@ -955,6 +980,7 @@ const passwordForm = reactive({
 })
 const accountSaving = ref(false)
 const passwordSaving = ref(false)
+const accountRoles = ref([])
 const cleanRules = reactive({
   trimSpaces: true,
   removeEmptyRows: true,
@@ -1093,6 +1119,8 @@ const memoryRate = computed(() => clampPercent(health.value.memoryUsedRate))
 const diskRate = computed(() => clampPercent(health.value.diskUsedRate))
 const uptimeText = computed(() => formatDuration(health.value.uptimeSeconds || 0))
 const accountInitial = computed(() => (accountForm.nickname || accountForm.username || 'A').slice(0, 1).toUpperCase())
+const currentRole = computed(() => normalizeRole(accountForm.role))
+const visibleMenus = computed(() => menus.filter(menu => !menu.roles || menu.roles.includes(currentRole.value)))
 const systemConfig = computed(() => [
   { name: '前端框架', value: 'Vue 3 + Element Plus + ECharts', desc: '负责页面交互、表格预览和图表渲染' },
   { name: '后端服务', value: `SpringBoot / 端口 ${health.value.serverPort || 8088}`, desc: '提供文件解析、清洗、分析和导出接口' },
@@ -1178,6 +1206,7 @@ async function completeAuth(user, nickname) {
   applyAccountPayload({ ...user, username, nickname: nickname || user.nickname || username })
   isLoggedIn.value = true
   await loadCurrentAccount()
+  await loadAccountRoles()
   await refreshAll()
   await loadHealth()
   await loadTasks()
@@ -1187,15 +1216,37 @@ async function completeAuth(user, nickname) {
 function applyAccountPayload(user = {}) {
   const username = user.username || accountForm.username || authForm.username || 'admin'
   const nickname = user.nickname || username
+  const role = normalizeRole(user.role || accountForm.role)
   accountForm.username = username
   accountForm.nickname = nickname
-  accountForm.role = user.role || accountForm.role || 'USER'
-  accountForm.roleLabel = user.roleLabel || (accountForm.role === 'ADMIN' ? '系统管理员' : '普通用户')
+  accountForm.role = role
+  accountForm.roleLabel = user.roleLabel || roleLabel(role)
+  accountForm.phone = user.phone || ''
+  accountForm.email = user.email || ''
+  accountForm.avatarUrl = user.avatarUrl || ''
+  accountForm.department = user.department || ''
   accountForm.createdAt = user.createdAt || accountForm.createdAt || ''
   accountForm.lastLoginAt = user.lastLoginAt || accountForm.lastLoginAt || ''
   accountForm.apiTokenIssuedAt = user.apiTokenIssuedAt || accountForm.apiTokenIssuedAt || ''
   localStorage.setItem('lastUsername', username)
   localStorage.setItem('accountNickname', nickname)
+}
+
+function normalizeRole(role) {
+  const value = String(role || '').trim().toUpperCase()
+  if (value === 'ADMIN') return 'SUPER_ADMIN'
+  if (['SUPER_ADMIN', 'DATA_ANALYST', 'READONLY', 'VISITOR'].includes(value)) return value
+  return 'DATA_ANALYST'
+}
+
+function roleLabel(role) {
+  const map = {
+    SUPER_ADMIN: '超级管理员',
+    DATA_ANALYST: '数据分析师',
+    READONLY: '只读用户',
+    VISITOR: '普通访客'
+  }
+  return map[normalizeRole(role)] || '数据分析师'
 }
 
 async function loadCurrentAccount() {
@@ -1205,6 +1256,15 @@ async function loadCurrentAccount() {
     applyAccountPayload(account)
   } catch (e) {
     ElMessage.error(e.message || '加载账号资料失败')
+  }
+}
+
+async function loadAccountRoles() {
+  if (!isLoggedIn.value) return
+  try {
+    accountRoles.value = await api.accountRoles()
+  } catch (e) {
+    accountRoles.value = []
   }
 }
 
@@ -1343,7 +1403,10 @@ function switchPage(key) {
     if (key === 'report') reportReady.value = false
     if (key === 'tasks') await loadTasks()
     if (key === 'system') await refreshSystem(false)
-    if (key === 'account') await loadCurrentAccount()
+    if (key === 'account') {
+      await loadCurrentAccount()
+      await loadAccountRoles()
+    }
   })
 }
 
@@ -2061,7 +2124,13 @@ async function saveAccount() {
   }
   accountSaving.value = true
   try {
-    const account = await api.updateAccount({ nickname: accountForm.nickname.trim() })
+    const account = await api.updateAccount({
+      nickname: accountForm.nickname.trim(),
+      phone: accountForm.phone,
+      email: accountForm.email,
+      avatarUrl: accountForm.avatarUrl,
+      department: accountForm.department
+    })
     applyAccountPayload(account)
     ElMessage.success('账号资料已保存')
   } catch (e) {
@@ -2901,6 +2970,7 @@ watch(keyword, () => {
 onMounted(async () => {
   if (isLoggedIn.value) {
     await loadCurrentAccount()
+    await loadAccountRoles()
     await refreshAll()
     await loadHealth()
     await loadTasks()

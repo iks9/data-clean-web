@@ -48,6 +48,7 @@ export const api = {
   login: (payload) => http.post('/auth/login', payload),
   register: (payload) => http.post('/auth/register', payload),
   currentAccount: () => http.get('/account/me'),
+  accountRoles: () => http.get('/account/roles'),
   updateAccount: (payload) => http.put('/account/me', payload),
   changePassword: (payload) => http.put('/account/password', payload),
   dashboard: () => http.get('/dashboard'),
