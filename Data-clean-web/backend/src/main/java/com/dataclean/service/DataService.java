@@ -5,6 +5,7 @@ import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.ConcatRule;
 import com.dataclean.dto.AccountUpdateRequest;
+import com.dataclean.dto.AccountRoleUpdateRequest;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.PasswordChangeRequest;
@@ -149,6 +150,7 @@ public class DataService {
         if (!passwordMatches(password, user)) {
             throw new IllegalArgumentException("账号或密码错误");
         }
+        ensureSystemAdminRole(user);
         user.setLastLoginAt(LocalDateTime.now());
         String token = issueToken(user);
         userRepository.save(user);
@@ -236,8 +238,9 @@ public class DataService {
         if (username == null || username.trim().isEmpty()) {
             throw new IllegalArgumentException("请先登录后再操作账号资料");
         }
-        return userRepository.findByUsername(username)
+        UserAccount user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalArgumentException("账号不存在或登录已失效"));
+        return ensureSystemAdminRole(user);
     }
 
     private Map<String, Object> accountPayload(UserAccount user) {
@@ -257,6 +260,22 @@ public class DataService {
         return data;
     }
 
+    private UserAccount requireSuperAdmin() {
+        UserAccount user = currentUser();
+        if (!ROLE_SUPER_ADMIN.equals(normalizeRole(user.getRole()))) {
+            throw new IllegalArgumentException("仅超级管理员可以管理用户角色");
+        }
+        return user;
+    }
+
+    private UserAccount ensureSystemAdminRole(UserAccount user) {
+        if (user != null && "admin".equalsIgnoreCase(user.getUsername()) && !ROLE_SUPER_ADMIN.equals(normalizeRole(user.getRole()))) {
+            user.setRole(ROLE_SUPER_ADMIN);
+            return userRepository.save(user);
+        }
+        return user;
+    }
+
     public List<Map<String, Object>> accountRoles() {
         List<Map<String, Object>> roles = new ArrayList<Map<String, Object>>();
         roles.add(rolePayload(ROLE_SUPER_ADMIN, "超级管理员", "拥有平台全部菜单和接口权限，可进行系统管理"));
@@ -264,6 +283,29 @@ public class DataService {
         roles.add(rolePayload(ROLE_READONLY, "只读用户", "可查看数据、分析结果和报告，不允许写入或导出"));
         roles.add(rolePayload(ROLE_VISITOR, "普通访客", "仅可查看首页、文件列表和基础预览"));
         return roles;
+    }
+
+    public List<Map<String, Object>> listAccounts() {
+        requireSuperAdmin();
+        List<UserAccount> users = userRepository.findAllByOrderByCreatedAtDesc();
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (UserAccount user : users) {
+            ensureSystemAdminRole(user);
+            result.add(accountPayload(user));
+        }
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> updateAccountRole(Long id, AccountRoleUpdateRequest request) {
+        UserAccount operator = requireSuperAdmin();
+        UserAccount target = userRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("用户不存在"));
+        String role = normalizeAssignableRole(request == null ? null : request.getRole());
+        target.setRole(role);
+        UserAccount saved = userRepository.save(target);
+        recordAudit(operator.getUsername(), "UPDATE_USER_ROLE", "USER", saved.getId(), "调整用户角色为：" + roleLabel(role), true);
+        return accountPayload(saved);
     }
 
     private Map<String, Object> rolePayload(String role, String label, String description) {
@@ -369,6 +411,17 @@ public class DataService {
             return ROLE_VISITOR;
         }
         return ROLE_DATA_ANALYST;
+    }
+
+    private String normalizeAssignableRole(String role) {
+        String value = role == null ? "" : role.trim().toUpperCase();
+        if (ROLE_ADMIN.equals(value)) {
+            return ROLE_SUPER_ADMIN;
+        }
+        if (ROLE_SUPER_ADMIN.equals(value) || ROLE_DATA_ANALYST.equals(value) || ROLE_READONLY.equals(value) || ROLE_VISITOR.equals(value)) {
+            return value;
+        }
+        throw new IllegalArgumentException("角色类型不正确");
     }
 
     private String roleLabel(String role) {

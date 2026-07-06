@@ -1,6 +1,7 @@
 package com.dataclean.controller;
 
 import com.dataclean.dto.AccountUpdateRequest;
+import com.dataclean.dto.AccountRoleUpdateRequest;
 import com.dataclean.dto.ApiResponse;
 import com.dataclean.dto.PasswordChangeRequest;
 import com.dataclean.service.DataService;
@@ -28,6 +29,11 @@ public class AccountController {
         return ApiResponse.ok(dataService.accountRoles());
     }
 
+    @GetMapping("/users")
+    public ApiResponse<List<Map<String, Object>>> users() {
+        return ApiResponse.ok(dataService.listAccounts());
+    }
+
     @PutMapping("/me")
     public ApiResponse<Map<String, Object>> updateAccount(@RequestBody AccountUpdateRequest request) {
         return ApiResponse.ok(dataService.updateAccount(request));
@@ -36,5 +42,10 @@ public class AccountController {
     @PutMapping("/password")
     public ApiResponse<Map<String, Object>> changePassword(@RequestBody PasswordChangeRequest request) throws Exception {
         return ApiResponse.ok(dataService.changePassword(request));
+    }
+
+    @PutMapping("/users/{id}/role")
+    public ApiResponse<Map<String, Object>> updateUserRole(@PathVariable Long id, @RequestBody AccountRoleUpdateRequest request) {
+        return ApiResponse.ok(dataService.updateAccountRole(id, request));
     }
 }

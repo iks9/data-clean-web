@@ -69,7 +69,7 @@
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
           <el-badge :value="8" class="badge"><el-button circle :icon="Bell" /></el-badge>
-          <el-avatar :size="40" class="avatar" :src="accountForm.avatarUrl || undefined">{{ accountInitial }}</el-avatar>
+          <el-avatar :size="40" class="avatar">{{ accountInitial }}</el-avatar>
           <span class="user">{{ accountForm.nickname || accountForm.username }}</span>
           <el-button plain size="small" @click="logout">退出</el-button>
         </div>
@@ -808,7 +808,7 @@
           <div class="account-layout simple-account">
             <Panel title="账号资料">
               <div class="account-head compact">
-                <el-avatar :size="56" class="avatar" :src="accountForm.avatarUrl || undefined">{{ accountInitial }}</el-avatar>
+                <el-avatar :size="56" class="avatar">{{ accountInitial }}</el-avatar>
                 <div>
                   <h3>{{ accountForm.nickname || 'admin' }}</h3>
                   <p>{{ accountForm.username }} / {{ accountForm.roleLabel || '普通用户' }}</p>
@@ -835,9 +835,6 @@
                 <el-form-item label="部门">
                   <el-input v-model="accountForm.department" clearable placeholder="请输入部门或业务线" />
                 </el-form-item>
-                <el-form-item label="头像地址">
-                  <el-input v-model="accountForm.avatarUrl" clearable placeholder="请输入头像图片地址，可选" />
-                </el-form-item>
                 <div class="account-actions">
                   <el-button type="primary" :loading="accountSaving" @click="saveAccount">保存资料</el-button>
                   <el-button plain :disabled="accountSaving" @click="resetAccountForm">恢复账号名</el-button>
@@ -861,13 +858,19 @@
               <p class="account-tip">修改成功后会重新签发登录令牌，当前页面会自动保持登录。</p>
             </Panel>
 
-            <Panel title="角色权限">
-              <div class="permission-list">
-                <div v-for="role in accountRoles" :key="role.role" :class="{ active: role.role === currentRole }">
-                  <b>{{ role.label }}</b>
-                  <span>{{ role.description }}</span>
-                </div>
-              </div>
+            <Panel v-if="canManageRoles" title="用户角色管理">
+              <el-table :data="accountUsers" border class="data-table role-table">
+                <el-table-column prop="username" label="账号" min-width="120" />
+                <el-table-column prop="nickname" label="显示名称" min-width="120" />
+                <el-table-column prop="department" label="部门" min-width="120" />
+                <el-table-column label="角色" min-width="180">
+                  <template #default="{ row }">
+                    <el-select v-model="row.role" filterable @change="value => updateUserRole(row, value)">
+                      <el-option v-for="role in accountRoles" :key="role.role" :label="role.label" :value="role.role" />
+                    </el-select>
+                  </template>
+                </el-table-column>
+              </el-table>
             </Panel>
           </div>
         </template>
@@ -981,6 +984,7 @@ const passwordForm = reactive({
 const accountSaving = ref(false)
 const passwordSaving = ref(false)
 const accountRoles = ref([])
+const accountUsers = ref([])
 const cleanRules = reactive({
   trimSpaces: true,
   removeEmptyRows: true,
@@ -1120,6 +1124,7 @@ const diskRate = computed(() => clampPercent(health.value.diskUsedRate))
 const uptimeText = computed(() => formatDuration(health.value.uptimeSeconds || 0))
 const accountInitial = computed(() => (accountForm.nickname || accountForm.username || 'A').slice(0, 1).toUpperCase())
 const currentRole = computed(() => normalizeRole(accountForm.role))
+const canManageRoles = computed(() => currentRole.value === 'SUPER_ADMIN')
 const visibleMenus = computed(() => menus.filter(menu => !menu.roles || menu.roles.includes(currentRole.value)))
 const systemConfig = computed(() => [
   { name: '前端框架', value: 'Vue 3 + Element Plus + ECharts', desc: '负责页面交互、表格预览和图表渲染' },
@@ -1207,6 +1212,7 @@ async function completeAuth(user, nickname) {
   isLoggedIn.value = true
   await loadCurrentAccount()
   await loadAccountRoles()
+  await loadAccountUsers()
   await refreshAll()
   await loadHealth()
   await loadTasks()
@@ -1265,6 +1271,18 @@ async function loadAccountRoles() {
     accountRoles.value = await api.accountRoles()
   } catch (e) {
     accountRoles.value = []
+  }
+}
+
+async function loadAccountUsers() {
+  if (!isLoggedIn.value || !canManageRoles.value) {
+    accountUsers.value = []
+    return
+  }
+  try {
+    accountUsers.value = await api.accountUsers()
+  } catch (e) {
+    ElMessage.error(e.message || '加载用户列表失败')
   }
 }
 
@@ -1406,6 +1424,7 @@ function switchPage(key) {
     if (key === 'account') {
       await loadCurrentAccount()
       await loadAccountRoles()
+      await loadAccountUsers()
     }
   })
 }
@@ -2176,6 +2195,23 @@ async function changePassword() {
     ElMessage.error(e.message || '修改密码失败')
   } finally {
     passwordSaving.value = false
+  }
+}
+
+async function updateUserRole(row, role) {
+  if (!row?.id || !role) return
+  const oldRole = row.role
+  try {
+    const updated = await api.updateAccountRole(row.id, { role })
+    Object.assign(row, updated)
+    if (updated.username === accountForm.username) {
+      applyAccountPayload(updated)
+    }
+    ElMessage.success('用户角色已更新')
+    await loadAccountUsers()
+  } catch (e) {
+    row.role = oldRole
+    ElMessage.error(e.message || '更新用户角色失败')
   }
 }
 
@@ -2971,6 +3007,7 @@ onMounted(async () => {
   if (isLoggedIn.value) {
     await loadCurrentAccount()
     await loadAccountRoles()
+    await loadAccountUsers()
     await refreshAll()
     await loadHealth()
     await loadTasks()

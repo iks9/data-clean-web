@@ -28,7 +28,7 @@ public class RbacInterceptor implements HandlerInterceptor {
         if (user == null) {
             return true;
         }
-        if (allowed(user.getRole(), request.getMethod(), request.getRequestURI())) {
+        if (allowed(user, request.getMethod(), request.getRequestURI())) {
             return true;
         }
         response.setStatus(HttpStatus.FORBIDDEN.value());
@@ -38,8 +38,8 @@ public class RbacInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    private boolean allowed(String role, String method, String path) {
-        String normalizedRole = normalizeRole(role);
+    private boolean allowed(UserAccount user, String method, String path) {
+        String normalizedRole = "admin".equalsIgnoreCase(user.getUsername()) ? "SUPER_ADMIN" : normalizeRole(user.getRole());
         if ("SUPER_ADMIN".equals(normalizedRole) || "ADMIN".equals(normalizedRole)) {
             return true;
         }
