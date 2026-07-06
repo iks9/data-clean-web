@@ -811,8 +811,13 @@
                 <el-avatar :size="56" class="avatar">{{ accountInitial }}</el-avatar>
                 <div>
                   <h3>{{ accountForm.nickname || 'admin' }}</h3>
-                  <p>{{ accountForm.username }} / 系统管理员</p>
+                  <p>{{ accountForm.username }} / {{ accountForm.roleLabel || '普通用户' }}</p>
                 </div>
+              </div>
+              <div class="account-meta">
+                <div><b>账号角色</b><span>{{ accountForm.roleLabel || '-' }}</span></div>
+                <div><b>创建时间</b><span>{{ formatDateTime(accountForm.createdAt) || '-' }}</span></div>
+                <div><b>最近登录</b><span>{{ formatDateTime(accountForm.lastLoginAt) || '-' }}</span></div>
               </div>
               <el-form label-position="top" class="account-form">
                 <el-form-item label="登录账号">
@@ -822,8 +827,8 @@
                   <el-input v-model="accountForm.nickname" placeholder="请输入显示名称" />
                 </el-form-item>
                 <div class="account-actions">
-                  <el-button type="primary" @click="saveAccount">保存资料</el-button>
-                  <el-button plain @click="resetAccountForm">恢复默认</el-button>
+                  <el-button type="primary" :loading="accountSaving" @click="saveAccount">保存资料</el-button>
+                  <el-button plain :disabled="accountSaving" @click="resetAccountForm">恢复账号名</el-button>
                 </div>
               </el-form>
             </Panel>
@@ -839,9 +844,9 @@
                 <el-form-item label="确认新密码">
                   <el-input v-model="passwordForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
                 </el-form-item>
-                <el-button type="primary" plain @click="changePassword">修改密码</el-button>
+                <el-button type="primary" plain :loading="passwordSaving" @click="changePassword">修改密码</el-button>
               </el-form>
-              <p class="account-tip">上次修改：{{ lastPasswordUpdate || '暂未修改' }}</p>
+              <p class="account-tip">修改成功后会重新签发登录令牌，当前页面会自动保持登录。</p>
             </Panel>
           </div>
         </template>
@@ -936,14 +941,20 @@ const authForm = reactive({
 })
 const accountForm = reactive({
   username: localStorage.getItem('lastUsername') || 'admin',
-  nickname: localStorage.getItem('accountNickname') || 'admin'
+  nickname: localStorage.getItem('accountNickname') || 'admin',
+  role: '',
+  roleLabel: '',
+  createdAt: '',
+  lastLoginAt: '',
+  apiTokenIssuedAt: ''
 })
 const passwordForm = reactive({
   oldPassword: '',
   newPassword: '',
   confirmPassword: ''
 })
-const lastPasswordUpdate = ref(localStorage.getItem('accountPasswordUpdated') || '')
+const accountSaving = ref(false)
+const passwordSaving = ref(false)
 const cleanRules = reactive({
   trimSpaces: true,
   removeEmptyRows: true,
@@ -1164,13 +1175,37 @@ async function completeAuth(user, nickname) {
   localStorage.setItem('authToken', user.token || `token-${Date.now()}`)
   localStorage.setItem('lastUsername', username)
   localStorage.setItem('accountNickname', nickname || user.nickname || username)
-  accountForm.username = username
-  accountForm.nickname = nickname || user.nickname || username
+  applyAccountPayload({ ...user, username, nickname: nickname || user.nickname || username })
   isLoggedIn.value = true
+  await loadCurrentAccount()
   await refreshAll()
   await loadHealth()
   await loadTasks()
   startTaskPolling()
+}
+
+function applyAccountPayload(user = {}) {
+  const username = user.username || accountForm.username || authForm.username || 'admin'
+  const nickname = user.nickname || username
+  accountForm.username = username
+  accountForm.nickname = nickname
+  accountForm.role = user.role || accountForm.role || 'USER'
+  accountForm.roleLabel = user.roleLabel || (accountForm.role === 'ADMIN' ? '系统管理员' : '普通用户')
+  accountForm.createdAt = user.createdAt || accountForm.createdAt || ''
+  accountForm.lastLoginAt = user.lastLoginAt || accountForm.lastLoginAt || ''
+  accountForm.apiTokenIssuedAt = user.apiTokenIssuedAt || accountForm.apiTokenIssuedAt || ''
+  localStorage.setItem('lastUsername', username)
+  localStorage.setItem('accountNickname', nickname)
+}
+
+async function loadCurrentAccount() {
+  if (!isLoggedIn.value) return
+  try {
+    const account = await api.currentAccount()
+    applyAccountPayload(account)
+  } catch (e) {
+    ElMessage.error(e.message || '加载账号资料失败')
+  }
 }
 
 function logout() {
@@ -1308,6 +1343,7 @@ function switchPage(key) {
     if (key === 'report') reportReady.value = false
     if (key === 'tasks') await loadTasks()
     if (key === 'system') await refreshSystem(false)
+    if (key === 'account') await loadCurrentAccount()
   })
 }
 
@@ -2018,21 +2054,29 @@ function downloadAnalysisChart() {
   link.click()
 }
 
-function saveAccount() {
+async function saveAccount() {
   if (!accountForm.nickname?.trim()) {
     ElMessage.warning('显示名称不能为空')
     return
   }
-  localStorage.setItem('accountNickname', accountForm.nickname.trim())
-  ElMessage.success('账号资料已保存')
+  accountSaving.value = true
+  try {
+    const account = await api.updateAccount({ nickname: accountForm.nickname.trim() })
+    applyAccountPayload(account)
+    ElMessage.success('账号资料已保存')
+  } catch (e) {
+    ElMessage.error(e.message || '保存账号资料失败')
+  } finally {
+    accountSaving.value = false
+  }
 }
 
 function resetAccountForm() {
-  accountForm.nickname = 'admin'
+  accountForm.nickname = accountForm.username
   saveAccount()
 }
 
-function changePassword() {
+async function changePassword() {
   if (!passwordForm.oldPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
     ElMessage.warning('请完整填写密码信息')
     return
@@ -2045,12 +2089,25 @@ function changePassword() {
     ElMessage.warning('两次输入的新密码不一致')
     return
   }
-  lastPasswordUpdate.value = new Date().toLocaleString('zh-CN')
-  localStorage.setItem('accountPasswordUpdated', lastPasswordUpdate.value)
-  passwordForm.oldPassword = ''
-  passwordForm.newPassword = ''
-  passwordForm.confirmPassword = ''
-  ElMessage.success('密码已更新')
+  passwordSaving.value = true
+  try {
+    const account = await api.changePassword({
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword
+    })
+    if (account.token) {
+      localStorage.setItem('authToken', account.token)
+    }
+    applyAccountPayload(account)
+    passwordForm.oldPassword = ''
+    passwordForm.newPassword = ''
+    passwordForm.confirmPassword = ''
+    ElMessage.success('密码已更新，请记住新密码')
+  } catch (e) {
+    ElMessage.error(e.message || '修改密码失败')
+  } finally {
+    passwordSaving.value = false
+  }
 }
 
 function openReport(file) {
@@ -2843,6 +2900,7 @@ watch(keyword, () => {
 
 onMounted(async () => {
   if (isLoggedIn.value) {
+    await loadCurrentAccount()
     await refreshAll()
     await loadHealth()
     await loadTasks()

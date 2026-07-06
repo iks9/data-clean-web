@@ -51,6 +51,11 @@ public class AuthInterceptor implements HandlerInterceptor {
         return true;
     }
 
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        RequestUserContext.clear();
+    }
+
     private void writeUnauthorized(HttpServletResponse response, String message) throws Exception {
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

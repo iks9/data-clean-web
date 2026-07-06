@@ -74,6 +74,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/system/recalculate")) {
             return new RateRule("RECALCULATE", 4, 60000);
         }
+        if ("PUT".equalsIgnoreCase(method) && path.equals("/api/account/password")) {
+            return new RateRule("CHANGE_PASSWORD", 5, 60000);
+        }
+        if ("PUT".equalsIgnoreCase(method) && path.equals("/api/account/me")) {
+            return new RateRule("UPDATE_ACCOUNT", 20, 60000);
+        }
         return null;
     }
 

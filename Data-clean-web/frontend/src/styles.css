@@ -1295,6 +1295,37 @@ body {
   color: #667085;
 }
 
+.account-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.account-meta div {
+  padding: 12px;
+  background: #f8fbff;
+  border: 1px solid #edf1f7;
+  border-radius: 8px;
+}
+
+.account-meta b,
+.account-meta span {
+  display: block;
+}
+
+.account-meta b {
+  margin-bottom: 6px;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-meta span {
+  color: #0f172a;
+  font-weight: 700;
+}
+
 .account-score {
   padding: 16px;
   margin-bottom: 14px;
@@ -1446,6 +1477,10 @@ body {
 
   .account-profile-panel {
     grid-row: auto;
+  }
+
+  .account-meta {
+    grid-template-columns: 1fr;
   }
 
   .toolbar-line {

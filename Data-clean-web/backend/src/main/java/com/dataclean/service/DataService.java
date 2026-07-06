@@ -4,8 +4,10 @@ import com.dataclean.dto.CleanRequest;
 import com.dataclean.dto.CleanRuleFlowRequest;
 import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.ConcatRule;
+import com.dataclean.dto.AccountUpdateRequest;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
+import com.dataclean.dto.PasswordChangeRequest;
 import com.dataclean.dto.ReplacementRule;
 import com.dataclean.dto.RowUpdateRequest;
 import com.dataclean.config.RequestUserContext;
@@ -182,9 +184,63 @@ public class DataService {
     private Map<String, Object> authPayload(UserAccount user, String token) {
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("token", token);
+        data.putAll(accountPayload(user));
+        return data;
+    }
+
+    public Map<String, Object> currentAccount() {
+        return accountPayload(currentUser());
+    }
+
+    @Transactional
+    public Map<String, Object> updateAccount(AccountUpdateRequest request) {
+        UserAccount user = currentUser();
+        user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), user.getUsername()));
+        UserAccount saved = userRepository.save(user);
+        recordAudit("UPDATE_ACCOUNT", "USER", saved.getId(), "更新账号资料");
+        return accountPayload(saved);
+    }
+
+    @Transactional
+    public Map<String, Object> changePassword(PasswordChangeRequest request) throws Exception {
+        UserAccount user = currentUser();
+        String oldPassword = request == null ? null : request.getOldPassword();
+        String newPassword = request == null ? null : request.getNewPassword();
+        if (!passwordMatches(oldPassword, user)) {
+            throw new IllegalArgumentException("当前密码不正确");
+        }
+        validatePassword(newPassword);
+        if (passwordMatches(newPassword, user)) {
+            throw new IllegalArgumentException("新密码不能与当前密码相同");
+        }
+        String salt = newSalt();
+        user.setPasswordSalt(salt);
+        user.setPasswordHash(hashPassword(newPassword, salt));
+        String token = issueToken(user);
+        UserAccount saved = userRepository.save(user);
+        recordAudit("CHANGE_PASSWORD", "USER", saved.getId(), "修改登录密码");
+        return authPayload(saved, token);
+    }
+
+    private UserAccount currentUser() {
+        String username = currentUsername();
+        if (username == null || username.trim().isEmpty()) {
+            throw new IllegalArgumentException("请先登录后再操作账号资料");
+        }
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("账号不存在或登录已失效"));
+    }
+
+    private Map<String, Object> accountPayload(UserAccount user) {
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("id", user.getId());
         data.put("username", user.getUsername());
         data.put("nickname", user.getNickname());
         data.put("role", user.getRole());
+        data.put("roleLabel", "ADMIN".equalsIgnoreCase(user.getRole()) ? "系统管理员" : "普通用户");
+        data.put("createdAt", user.getCreatedAt());
+        data.put("lastLoginAt", user.getLastLoginAt());
+        data.put("apiTokenIssuedAt", user.getApiTokenIssuedAt());
         return data;
     }
 
