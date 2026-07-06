@@ -179,7 +179,7 @@
               <div><span>缺失单元格</span><b>{{ selectedFile.missingCells }}</b></div>
             </div>
             <div class="preview-filter-bar">
-              <el-select v-model="previewFilter.filterField" clearable placeholder="筛选字段">
+              <el-select v-model="previewFilter.filterField" filterable clearable reserve-keyword placeholder="筛选字段">
                 <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
               </el-select>
               <el-select v-model="previewFilter.filterOperator" placeholder="条件">
@@ -269,7 +269,24 @@
               </div>
               <div class="rule-group">
                 <h4>清洗范围</h4>
-                <el-select v-model="cleanRules.targetFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="作用字段：不选则清洗全部字段">
+                <div class="field-scope-tools">
+                  <span>已选 {{ cleanRules.targetFields.length }} / {{ preview.headers.length }} 个字段</span>
+                  <div>
+                    <el-button link type="primary" @click="selectAllCleanFields">全选字段</el-button>
+                    <el-button link @click="clearCleanFields">清空选择</el-button>
+                  </div>
+                </div>
+                <el-select
+                  v-model="cleanRules.targetFields"
+                  multiple
+                  filterable
+                  collapse-tags
+                  collapse-tags-tooltip
+                  clearable
+                  reserve-keyword
+                  :max-collapse-tags="3"
+                  placeholder="输入字段名搜索，多选清洗字段；不选则清洗全部字段"
+                >
                   <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
                 </el-select>
                 <el-select v-model="cleanRules.defaultFieldType" placeholder="清洗数据类型">
@@ -321,12 +338,12 @@
               </div>
               <div class="rule-group">
                 <h4>字段批量操作</h4>
-                <el-select v-model="fieldOperations.deleteFields" multiple collapse-tags collapse-tags-tooltip clearable placeholder="选择要删除的字段">
+                <el-select v-model="fieldOperations.deleteFields" multiple filterable collapse-tags collapse-tags-tooltip clearable reserve-keyword :max-collapse-tags="3" placeholder="选择要删除的字段">
                   <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
                 </el-select>
                 <div class="rename-rule-list">
                   <div v-for="(rule, index) in fieldOperations.renameRules" :key="index" class="rename-rule-row">
-                    <el-select v-model="rule.source" clearable placeholder="原字段">
+                    <el-select v-model="rule.source" filterable clearable reserve-keyword placeholder="原字段">
                       <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
                     </el-select>
                     <el-input v-model="rule.target" placeholder="新字段名" />
@@ -364,7 +381,7 @@
                     <div class="concat-rule-fields">
                       <label>
                         <span>作用字段</span>
-                        <el-select v-model="rule.fieldName" clearable placeholder="不选则作用于全部字段">
+                        <el-select v-model="rule.fieldName" filterable clearable reserve-keyword placeholder="不选则作用于全部字段">
                           <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
                         </el-select>
                       </label>
@@ -407,7 +424,7 @@
                     <div class="replacement-rule-fields">
                       <label>
                         <span>作用字段</span>
-                        <el-select v-model="rule.fieldName" clearable placeholder="不选则作用于全部字段">
+                        <el-select v-model="rule.fieldName" filterable clearable reserve-keyword placeholder="不选则作用于全部字段">
                           <el-option v-for="header in preview.headers" :key="header" :label="header" :value="header" />
                         </el-select>
                       </label>
@@ -520,7 +537,7 @@
               </div>
               <el-form label-position="top">
                 <el-form-item label="维度字段">
-                  <el-select v-model="analysisForm.dimension" placeholder="选择分类/日期字段">
+                  <el-select v-model="analysisForm.dimension" filterable clearable reserve-keyword placeholder="选择分类/日期字段">
                     <el-option
                       v-for="field in dimensionFields"
                       :key="field.name"
@@ -531,7 +548,7 @@
                 </el-form-item>
                 <div class="analysis-hint" v-if="analysisHint">{{ analysisHint }}</div>
                 <el-form-item label="指标字段">
-                  <el-select v-model="analysisForm.measure" :disabled="analysisForm.aggregate === 'count'" placeholder="选择数值字段">
+                  <el-select v-model="analysisForm.measure" filterable clearable reserve-keyword :disabled="analysisForm.aggregate === 'count'" placeholder="选择数值字段">
                     <el-option
                       v-for="field in measureFields"
                       :key="field.name"
@@ -1498,6 +1515,14 @@ async function handleFileSelect() {
 async function handleAnalysisFileSelect() {
   await handleFileSelect()
   await loadAnalysisSnapshots()
+}
+
+function selectAllCleanFields() {
+  cleanRules.targetFields = [...(preview.value.headers || [])]
+}
+
+function clearCleanFields() {
+  cleanRules.targetFields = []
 }
 
 async function runClean() {

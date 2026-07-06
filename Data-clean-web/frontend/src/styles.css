@@ -483,6 +483,25 @@ body {
   margin-bottom: 16px;
 }
 
+.field-scope-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: -4px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.field-scope-tools > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .clean-option-field,
 .replacement-rule-fields label {
   display: grid;
@@ -1406,6 +1425,15 @@ body {
   }
 
   .rule-group-title-actions {
+    justify-content: flex-start;
+  }
+
+  .field-scope-tools {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .field-scope-tools > div {
     justify-content: flex-start;
   }
 
