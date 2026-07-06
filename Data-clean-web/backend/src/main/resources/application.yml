@@ -36,3 +36,6 @@ spring:
 app:
   upload-dir: uploads
   init-demo: false
+  task-output-dir: runtime/task-outputs
+  task-result-retention-days: 7
+  task-cleanup-cron: "0 30 2 * * ?"

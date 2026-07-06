@@ -30,7 +30,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public org.springframework.http.ResponseEntity<ApiResponse<String>> handleMaxUpload(MaxUploadSizeExceededException ex) {
-        return build(HttpStatus.BAD_REQUEST, "UPLOAD_TOO_LARGE", "文件过大，请上传 50MB 以内的 Excel 或 CSV 文件");
+        return build(HttpStatus.BAD_REQUEST, "UPLOAD_TOO_LARGE", "文件过大，请上传 50MB 以内的 Excel / CSV / TXT 文件");
     }
 
     @ExceptionHandler(IOException.class)

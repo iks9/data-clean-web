@@ -995,8 +995,9 @@ const moduleStatus = computed(() => [
   { name: '文件上传', desc: '支持 CSV / TXT / Excel 文件解析' },
   { name: '数据预览', desc: `${dashboard.value.rowTotal || 0} 行数据可分页查看` },
   { name: '数据清洗', desc: '支持空值、重复、日期、数值和文本清洗' },
-  { name: '统计分析', desc: '支持维度、指标和图表类型配置' },
-  { name: '报告导出', desc: '支持 Word 报告和 CSV 明细导出' }
+  { name: '统计分析', desc: '支持维度、指标和智能图表推荐' },
+  { name: '报告导出', desc: '支持 Word 报告、CSV/Excel 和 ZIP 导出' },
+  { name: '运维自动化', desc: `任务附件保留 ${health.value.taskResultRetentionDays || 7} 天，过期自动清理` }
 ])
 const pageSubtitle = computed(() => {
   const map = {
@@ -1086,6 +1087,7 @@ const systemConfig = computed(() => [
   { name: '后端服务', value: `SpringBoot / 端口 ${health.value.serverPort || 8088}`, desc: '提供文件解析、清洗、分析和导出接口' },
   { name: '数据库', value: 'MySQL data_clean_web', desc: '保存文件元数据、解析行数据和清洗结果' },
   { name: '上传限制', value: health.value.maxUploadSize || '50MB', desc: '单个 Excel / CSV / TXT 文件建议不超过该大小' },
+  { name: '任务结果保留', value: `${health.value.taskResultRetentionDays || 7} 天`, desc: '后台每天自动清理过期导出附件，保留任务记录和状态' },
   { name: '上传目录', value: health.value.uploadDir || 'backend/uploads', desc: '保存原始上传文件，系统会检查目录是否可写' },
   { name: '批量导出', value: 'ZIP 压缩包', desc: '支持多文件一次性导出，便于备份和归档' }
 ])

@@ -2,8 +2,10 @@ package com.dataclean;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
+@EnableScheduling
 public class DataCleanApplication {
     public static void main(String[] args) {
         SpringApplication.run(DataCleanApplication.class, args);

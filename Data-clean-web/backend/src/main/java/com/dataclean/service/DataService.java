@@ -105,6 +105,9 @@ public class DataService {
     @Value("${spring.servlet.multipart.max-file-size:50MB}")
     private String maxFileSize;
 
+    @Value("${app.task-result-retention-days:7}")
+    private int taskResultRetentionDays;
+
     public DataService(DataFileRepository fileRepository, DataFileVersionRepository versionRepository, DataRowRepository rowRepository, AnalysisSnapshotRepository analysisSnapshotRepository, UserAccountRepository userRepository, OperationLogRepository operationLogRepository, CleanRuleTemplateRepository templateRepository, CleanRuleFlowRepository ruleFlowRepository, CleanIssueRecordRepository issueRepository, AuthTokenService tokenService) {
         this.fileRepository = fileRepository;
         this.versionRepository = versionRepository;
@@ -349,6 +352,7 @@ public class DataService {
         data.put("uptimeSeconds", Duration.between(startedAt, checkedAt).getSeconds());
         data.put("serverPort", serverPort);
         data.put("maxUploadSize", maxFileSize);
+        data.put("taskResultRetentionDays", taskResultRetentionDays);
         data.put("javaVersion", System.getProperty("java.version"));
         data.put("osName", System.getProperty("os.name"));
         data.put("availableProcessors", runtime.availableProcessors());

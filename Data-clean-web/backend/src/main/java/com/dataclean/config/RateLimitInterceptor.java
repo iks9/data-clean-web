@@ -3,6 +3,7 @@ package com.dataclean.config;
 import com.dataclean.dto.ApiResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -53,10 +54,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         String method = request.getMethod();
         String path = request.getRequestURI();
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload/batch")) {
-            return new RateRule("UPLOAD_BATCH", 6, 60000);
+            return new RateRule("UPLOAD_BATCH", 4, 60000);
         }
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/files/upload")) {
-            return new RateRule("UPLOAD", 30, 60000);
+            return new RateRule("UPLOAD", 20, 60000);
         }
         if ("POST".equalsIgnoreCase(method) && path.matches("/api/files/\\d+/clean(/async)?")) {
             return new RateRule("CLEAN", 8, 60000);
@@ -81,6 +82,17 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write(mapper.writeValueAsString(ApiResponse.fail(429, "RATE_LIMITED", "操作过于频繁，请稍后再试。当前接口每分钟最多允许 " + maxRequests + " 次。")));
+    }
+
+    @Scheduled(fixedDelay = 600000)
+    public void cleanupExpiredCounters() {
+        long now = Instant.now().toEpochMilli();
+        for (Map.Entry<String, WindowCounter> entry : counters.entrySet()) {
+            WindowCounter counter = entry.getValue();
+            if (now - counter.windowStartedAt > 300000) {
+                counters.remove(entry.getKey(), counter);
+            }
+        }
     }
 
     private static class WindowCounter {
