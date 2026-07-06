@@ -6,6 +6,7 @@ import com.dataclean.dto.CleanTemplateRequest;
 import com.dataclean.dto.ConcatRule;
 import com.dataclean.dto.AccountUpdateRequest;
 import com.dataclean.dto.AccountRoleUpdateRequest;
+import com.dataclean.dto.AdminUserUpdateRequest;
 import com.dataclean.dto.FieldOperationRequest;
 import com.dataclean.dto.LoginRequest;
 import com.dataclean.dto.PasswordChangeRequest;
@@ -166,13 +167,14 @@ public class DataService {
         if (userRepository.existsByUsername(username)) {
             throw new IllegalArgumentException("账号已存在，请直接登录");
         }
+        boolean firstUser = userRepository.count() == 0;
         String salt = newSalt();
         UserAccount user = new UserAccount();
         user.setUsername(username);
         user.setPasswordSalt(salt);
         user.setPasswordHash(hashPassword(password, salt));
         user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), username));
-        user.setRole(ROLE_DATA_ANALYST);
+        user.setRole(firstUser || "admin".equalsIgnoreCase(username) ? ROLE_SUPER_ADMIN : ROLE_DATA_ANALYST);
         user.setCreatedAt(LocalDateTime.now());
         user.setLastLoginAt(LocalDateTime.now());
         String token = issueToken(user);
@@ -205,8 +207,6 @@ public class DataService {
         user.setNickname(normalizeNickname(request == null ? null : request.getNickname(), user.getUsername()));
         user.setPhone(normalizeOptionalText(request == null ? null : request.getPhone(), 30, "手机号"));
         user.setEmail(normalizeEmail(request == null ? null : request.getEmail()));
-        user.setAvatarUrl(normalizeOptionalText(request == null ? null : request.getAvatarUrl(), 300, "头像地址"));
-        user.setDepartment(normalizeOptionalText(request == null ? null : request.getDepartment(), 80, "部门"));
         UserAccount saved = userRepository.save(user);
         recordAudit("UPDATE_ACCOUNT", "USER", saved.getId(), "更新账号资料");
         return accountPayload(saved);
@@ -305,6 +305,21 @@ public class DataService {
         target.setRole(role);
         UserAccount saved = userRepository.save(target);
         recordAudit(operator.getUsername(), "UPDATE_USER_ROLE", "USER", saved.getId(), "调整用户角色为：" + roleLabel(role), true);
+        return accountPayload(saved);
+    }
+
+    @Transactional
+    public Map<String, Object> updateUserProfile(Long id, AdminUserUpdateRequest request) {
+        UserAccount operator = requireSuperAdmin();
+        UserAccount target = userRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("用户不存在"));
+        target.setNickname(normalizeNickname(request == null ? null : request.getNickname(), target.getUsername()));
+        target.setPhone(normalizeOptionalText(request == null ? null : request.getPhone(), 30, "手机号"));
+        target.setEmail(normalizeEmail(request == null ? null : request.getEmail()));
+        target.setDepartment(normalizeOptionalText(request == null ? null : request.getDepartment(), 80, "部门"));
+        target.setAvatarUrl(normalizeOptionalText(request == null ? null : request.getAvatarUrl(), 300, "头像地址"));
+        UserAccount saved = userRepository.save(target);
+        recordAudit(operator.getUsername(), "UPDATE_USER_PROFILE", "USER", saved.getId(), "维护用户资料", true);
         return accountPayload(saved);
     }
 

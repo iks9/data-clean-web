@@ -51,6 +51,7 @@ export const api = {
   accountRoles: () => http.get('/account/roles'),
   accountUsers: () => http.get('/account/users'),
   updateAccount: (payload) => http.put('/account/me', payload),
+  updateUserProfile: (id, payload) => http.put(`/account/users/${id}`, payload),
   updateAccountRole: (id, payload) => http.put(`/account/users/${id}/role`, payload),
   changePassword: (payload) => http.put('/account/password', payload),
   dashboard: () => http.get('/dashboard'),

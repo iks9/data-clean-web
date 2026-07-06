@@ -3,6 +3,7 @@ package com.dataclean.controller;
 import com.dataclean.dto.AccountUpdateRequest;
 import com.dataclean.dto.AccountRoleUpdateRequest;
 import com.dataclean.dto.ApiResponse;
+import com.dataclean.dto.AdminUserUpdateRequest;
 import com.dataclean.dto.PasswordChangeRequest;
 import com.dataclean.service.DataService;
 import org.springframework.web.bind.annotation.*;
@@ -47,5 +48,10 @@ public class AccountController {
     @PutMapping("/users/{id}/role")
     public ApiResponse<Map<String, Object>> updateUserRole(@PathVariable Long id, @RequestBody AccountRoleUpdateRequest request) {
         return ApiResponse.ok(dataService.updateAccountRole(id, request));
+    }
+
+    @PutMapping("/users/{id}")
+    public ApiResponse<Map<String, Object>> updateUserProfile(@PathVariable Long id, @RequestBody AdminUserUpdateRequest request) {
+        return ApiResponse.ok(dataService.updateUserProfile(id, request));
     }
 }

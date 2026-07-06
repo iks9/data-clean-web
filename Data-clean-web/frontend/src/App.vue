@@ -832,9 +832,6 @@
                 <el-form-item label="邮箱">
                   <el-input v-model="accountForm.email" clearable placeholder="请输入邮箱" />
                 </el-form-item>
-                <el-form-item label="部门">
-                  <el-input v-model="accountForm.department" clearable placeholder="请输入部门或业务线" />
-                </el-form-item>
                 <div class="account-actions">
                   <el-button type="primary" :loading="accountSaving" @click="saveAccount">保存资料</el-button>
                   <el-button plain :disabled="accountSaving" @click="resetAccountForm">恢复账号名</el-button>
@@ -861,13 +858,31 @@
             <Panel v-if="canManageRoles" title="用户角色管理">
               <el-table :data="accountUsers" border class="data-table role-table">
                 <el-table-column prop="username" label="账号" min-width="120" />
-                <el-table-column prop="nickname" label="显示名称" min-width="120" />
-                <el-table-column prop="department" label="部门" min-width="120" />
+                <el-table-column label="显示名称" min-width="150">
+                  <template #default="{ row }">
+                    <el-input v-model="row.nickname" size="small" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="部门" min-width="150">
+                  <template #default="{ row }">
+                    <el-input v-model="row.department" size="small" placeholder="部门" />
+                  </template>
+                </el-table-column>
+                <el-table-column label="头像地址" min-width="220">
+                  <template #default="{ row }">
+                    <el-input v-model="row.avatarUrl" size="small" placeholder="可选，图片 URL" />
+                  </template>
+                </el-table-column>
                 <el-table-column label="角色" min-width="180">
                   <template #default="{ row }">
                     <el-select v-model="row.role" filterable @change="value => updateUserRole(row, value)">
                       <el-option v-for="role in accountRoles" :key="role.role" :label="role.label" :value="role.role" />
                     </el-select>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="110">
+                  <template #default="{ row }">
+                    <el-button size="small" type="primary" plain @click="saveUserProfile(row)">保存</el-button>
                   </template>
                 </el-table-column>
               </el-table>
@@ -1123,7 +1138,7 @@ const memoryRate = computed(() => clampPercent(health.value.memoryUsedRate))
 const diskRate = computed(() => clampPercent(health.value.diskUsedRate))
 const uptimeText = computed(() => formatDuration(health.value.uptimeSeconds || 0))
 const accountInitial = computed(() => (accountForm.nickname || accountForm.username || 'A').slice(0, 1).toUpperCase())
-const currentRole = computed(() => normalizeRole(accountForm.role))
+const currentRole = computed(() => accountForm.username?.toLowerCase() === 'admin' ? 'SUPER_ADMIN' : normalizeRole(accountForm.role))
 const canManageRoles = computed(() => currentRole.value === 'SUPER_ADMIN')
 const visibleMenus = computed(() => menus.filter(menu => !menu.roles || menu.roles.includes(currentRole.value)))
 const systemConfig = computed(() => [
@@ -1222,7 +1237,7 @@ async function completeAuth(user, nickname) {
 function applyAccountPayload(user = {}) {
   const username = user.username || accountForm.username || authForm.username || 'admin'
   const nickname = user.nickname || username
-  const role = normalizeRole(user.role || accountForm.role)
+  const role = username.toLowerCase() === 'admin' ? 'SUPER_ADMIN' : normalizeRole(user.role || accountForm.role)
   accountForm.username = username
   accountForm.nickname = nickname
   accountForm.role = role
@@ -2146,9 +2161,7 @@ async function saveAccount() {
     const account = await api.updateAccount({
       nickname: accountForm.nickname.trim(),
       phone: accountForm.phone,
-      email: accountForm.email,
-      avatarUrl: accountForm.avatarUrl,
-      department: accountForm.department
+      email: accountForm.email
     })
     applyAccountPayload(account)
     ElMessage.success('账号资料已保存')
@@ -2212,6 +2225,26 @@ async function updateUserRole(row, role) {
   } catch (e) {
     row.role = oldRole
     ElMessage.error(e.message || '更新用户角色失败')
+  }
+}
+
+async function saveUserProfile(row) {
+  if (!row?.id) return
+  try {
+    const updated = await api.updateUserProfile(row.id, {
+      nickname: row.nickname,
+      phone: row.phone,
+      email: row.email,
+      department: row.department,
+      avatarUrl: row.avatarUrl
+    })
+    Object.assign(row, updated)
+    if (updated.username === accountForm.username) {
+      applyAccountPayload(updated)
+    }
+    ElMessage.success('用户资料已保存')
+  } catch (e) {
+    ElMessage.error(e.message || '保存用户资料失败')
   }
 }
 
