@@ -1518,6 +1518,8 @@ public class DataService {
         Map<String, Object> quality = buildSmartQuality(file, rows, headers, fields, outliers);
         List<Map<String, Object>> recommendations = buildSmartRecommendations(rows, fields, outliers);
         List<Map<String, Object>> chartRecommendations = buildSmartChartRecommendations(fields);
+        List<Map<String, Object>> correlations = buildSmartCorrelations(rows, fields);
+        List<Map<String, Object>> clusters = buildSmartClusters(rows, fields);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -1531,7 +1533,9 @@ public class DataService {
         result.put("outliers", outliers);
         result.put("recommendations", recommendations);
         result.put("chartRecommendations", chartRecommendations);
-        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "智能清洗推荐", "图表智能推荐"));
+        result.put("correlations", correlations);
+        result.put("clusters", clusters);
+        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "智能清洗推荐", "图表智能推荐"));
         recordAudit("SMART_ANALYSIS", "FILE", fileId, "执行智能数据分析：" + file.getFileName());
         return result;
     }
@@ -2474,6 +2478,168 @@ public class DataService {
         return list;
     }
 
+    private List<Map<String, Object>> buildSmartClusters(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
+        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        if (numericFields.size() < 2 || rows.size() < 4) {
+            return Collections.emptyList();
+        }
+        int dimensionCount = Math.min(numericFields.size(), 4);
+        List<String> dimensions = new ArrayList<String>(numericFields.subList(0, dimensionCount));
+        List<double[]> rawVectors = new ArrayList<double[]>();
+        List<Integer> rowIndexes = new ArrayList<Integer>();
+        double[] min = new double[dimensionCount];
+        double[] max = new double[dimensionCount];
+        Arrays.fill(min, Double.POSITIVE_INFINITY);
+        Arrays.fill(max, Double.NEGATIVE_INFINITY);
+
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, String> row = rows.get(i);
+            double[] vector = new double[dimensionCount];
+            boolean complete = true;
+            for (int j = 0; j < dimensionCount; j++) {
+                BigDecimal number = toNumber(row.get(dimensions.get(j)));
+                if (number == null) {
+                    complete = false;
+                    break;
+                }
+                vector[j] = number.doubleValue();
+                min[j] = Math.min(min[j], vector[j]);
+                max[j] = Math.max(max[j], vector[j]);
+            }
+            if (complete) {
+                rawVectors.add(vector);
+                rowIndexes.add(i + 1);
+            }
+        }
+        int n = rawVectors.size();
+        if (n < 4) {
+            return Collections.emptyList();
+        }
+
+        List<double[]> vectors = new ArrayList<double[]>();
+        for (double[] raw : rawVectors) {
+            double[] normalized = new double[dimensionCount];
+            for (int j = 0; j < dimensionCount; j++) {
+                double range = max[j] - min[j];
+                normalized[j] = range == 0 ? 0 : (raw[j] - min[j]) / range;
+            }
+            vectors.add(normalized);
+        }
+
+        int k = n >= 12 ? 3 : 2;
+        double[][] centroids = new double[k][dimensionCount];
+        for (int c = 0; c < k; c++) {
+            int index = Math.min(n - 1, (int) Math.round(c * (n - 1D) / Math.max(1, k - 1)));
+            centroids[c] = copyVector(vectors.get(index));
+        }
+        int[] assignments = new int[n];
+        Arrays.fill(assignments, -1);
+        for (int round = 0; round < 20; round++) {
+            boolean changed = false;
+            for (int i = 0; i < n; i++) {
+                int cluster = nearestCluster(vectors.get(i), centroids);
+                if (assignments[i] != cluster) {
+                    assignments[i] = cluster;
+                    changed = true;
+                }
+            }
+            double[][] sums = new double[k][dimensionCount];
+            int[] counts = new int[k];
+            for (int i = 0; i < n; i++) {
+                int cluster = assignments[i];
+                counts[cluster]++;
+                double[] vector = vectors.get(i);
+                for (int j = 0; j < dimensionCount; j++) {
+                    sums[cluster][j] += vector[j];
+                }
+            }
+            for (int c = 0; c < k; c++) {
+                if (counts[c] == 0) continue;
+                for (int j = 0; j < dimensionCount; j++) {
+                    centroids[c][j] = sums[c][j] / counts[c];
+                }
+            }
+            if (!changed) break;
+        }
+
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (int c = 0; c < k; c++) {
+            int count = 0;
+            double[] center = new double[dimensionCount];
+            List<Integer> samples = new ArrayList<Integer>();
+            for (int i = 0; i < n; i++) {
+                if (assignments[i] != c) continue;
+                count++;
+                double[] raw = rawVectors.get(i);
+                for (int j = 0; j < dimensionCount; j++) {
+                    center[j] += raw[j];
+                }
+                if (samples.size() < 5) {
+                    samples.add(rowIndexes.get(i));
+                }
+            }
+            if (count == 0) continue;
+            Map<String, Object> centerMap = new LinkedHashMap<String, Object>();
+            String strongestField = dimensions.get(0);
+            double strongestValue = Double.NEGATIVE_INFINITY;
+            for (int j = 0; j < dimensionCount; j++) {
+                double avg = center[j] / count;
+                centerMap.put(dimensions.get(j), round(avg));
+                double normalized = max[j] == min[j] ? 0 : (avg - min[j]) / (max[j] - min[j]);
+                if (normalized > strongestValue) {
+                    strongestValue = normalized;
+                    strongestField = dimensions.get(j);
+                }
+            }
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("cluster", "第" + (result.size() + 1) + "类");
+            item.put("size", count);
+            item.put("ratio", round(count * 100D / n));
+            item.put("dimensions", dimensions);
+            item.put("center", centerMap);
+            item.put("sampleRows", samples);
+            item.put("feature", strongestField + " 特征较突出，可作为分群解释变量");
+            result.add(item);
+        }
+        result.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                return Integer.compare(asInt(b.get("size")), asInt(a.get("size")));
+            }
+        });
+        for (int i = 0; i < result.size(); i++) {
+            result.get(i).put("cluster", "第" + (i + 1) + "类");
+        }
+        return result;
+    }
+
+    private int nearestCluster(double[] vector, double[][] centroids) {
+        int best = 0;
+        double bestDistance = Double.MAX_VALUE;
+        for (int i = 0; i < centroids.length; i++) {
+            double distance = distance(vector, centroids[i]);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private double distance(double[] left, double[] right) {
+        double sum = 0;
+        for (int i = 0; i < left.length; i++) {
+            double delta = left[i] - right[i];
+            sum += delta * delta;
+        }
+        return Math.sqrt(sum);
+    }
+
+    private double[] copyVector(double[] source) {
+        double[] target = new double[source.length];
+        System.arraycopy(source, 0, target, 0, source.length);
+        return target;
+    }
     private List<Map<String, Object>> buildSmartCorrelations(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
         List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
         if (numericFields.size() < 2) {

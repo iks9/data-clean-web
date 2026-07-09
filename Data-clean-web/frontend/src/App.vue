@@ -607,6 +607,30 @@
               </Panel>
             </div>
 
+            <Panel v-if="selectedFileId" title="K-Means 聚类分析" class="wide-panel">
+              <div v-if="!smartClusters.length" class="empty-module compact">
+                <b>暂无可聚类数据</b>
+                <span>至少需要 2 个数值/金额字段和 4 行有效样本，系统才会执行 K-Means 分群。</span>
+              </div>
+              <el-table v-else :data="smartClusters" border class="data-table" height="300">
+                <el-table-column prop="cluster" label="分群" width="100" />
+                <el-table-column prop="size" label="样本数" width="100" />
+                <el-table-column prop="ratio" label="占比" width="100">
+                  <template #default="scope">{{ scope.row.ratio }}%</template>
+                </el-table-column>
+                <el-table-column label="中心特征" min-width="320">
+                  <template #default="scope">
+                    <div class="cluster-center-tags">
+                      <el-tag v-for="(value, key) in scope.row.center" :key="key" effect="plain">{{ key }}：{{ value }}</el-tag>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="feature" label="智能解释" min-width="240" />
+                <el-table-column label="样本行" width="180">
+                  <template #default="scope">{{ (scope.row.sampleRows || []).join('、') }}</template>
+                </el-table-column>
+              </el-table>
+            </Panel>
             <Panel v-if="selectedFileId" title="IQR 异常值检测" class="wide-panel">
               <el-table :data="smartOutliers" border class="data-table" height="300">
                 <el-table-column prop="rowIndex" label="行号" width="80" />
@@ -1137,6 +1161,7 @@ const smartRecommendations = computed(() => smartAnalysis.value.recommendations 
 const smartChartRecommendations = computed(() => smartAnalysis.value.chartRecommendations || [])
 const smartOutliers = computed(() => smartAnalysis.value.outliers || [])
 const smartCorrelations = computed(() => smartAnalysis.value.correlations || [])
+const smartClusters = computed(() => smartAnalysis.value.clusters || [])
 const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []
