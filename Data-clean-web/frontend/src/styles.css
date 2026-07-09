@@ -1699,3 +1699,55 @@ body {
   line-height: 1.4;
   padding: 5px 9px;
 }
+.algorithm-fit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.algorithm-fit-card {
+  border: 1px solid #e6edf7;
+  background: #f8fbff;
+  border-radius: 8px;
+  padding: 14px;
+  min-height: 126px;
+}
+
+.algorithm-fit-card.done {
+  border-color: #b7ebc6;
+  background: #f4fff7;
+}
+
+.algorithm-fit-card.blocked {
+  border-color: #ffe2a8;
+  background: #fffaf0;
+}
+
+.algorithm-fit-card.muted {
+  background: #f8fafc;
+}
+
+.algorithm-fit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.algorithm-fit-head b {
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.algorithm-fit-card p {
+  margin: 0 0 8px;
+  color: #334155;
+  line-height: 1.6;
+}
+
+.algorithm-fit-card span {
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}

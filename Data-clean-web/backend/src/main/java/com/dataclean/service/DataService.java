@@ -1522,6 +1522,7 @@ public class DataService {
         List<Map<String, Object>> clusters = buildSmartClusters(rows, fields);
         List<Map<String, Object>> forecasts = buildSmartForecasts(rows, fields);
         List<Map<String, Object>> associations = buildSmartAssociations(rows, fields);
+        List<Map<String, Object>> applicability = buildSmartApplicability(fields, outliers, correlations, clusters, forecasts, associations);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -1539,6 +1540,7 @@ public class DataService {
         result.put("clusters", clusters);
         result.put("forecasts", forecasts);
         result.put("associations", associations);
+        result.put("applicability", applicability);
         result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "线性回归趋势预测", "关联规则挖掘", "智能清洗推荐", "图表智能推荐"));
         recordAudit("SMART_ANALYSIS", "FILE", fileId, "执行智能数据分析：" + file.getFileName());
         return result;
@@ -2482,6 +2484,51 @@ public class DataService {
         return list;
     }
 
+    private List<Map<String, Object>> buildSmartApplicability(List<Map<String, Object>> fields,
+                                                             List<Map<String, Object>> outliers,
+                                                             List<Map<String, Object>> correlations,
+                                                             List<Map<String, Object>> clusters,
+                                                             List<Map<String, Object>> forecasts,
+                                                             List<Map<String, Object>> associations) {
+        List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
+        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        List<String> dateFields = fieldsByType(fields, "日期");
+        int lowCardinalityFields = 0;
+        for (Map<String, Object> field : fields) {
+            int unique = asInt(field.get("unique"));
+            if (unique > 1 && unique <= 80) {
+                lowCardinalityFields++;
+            }
+        }
+        addAlgorithmStatus(list, "字段类型识别", "已执行", fields.size(), "已识别 " + fields.size() + " 个字段类型", "可在字段质量排行中查看类型和置信度");
+        addAlgorithmStatus(list, "数据质量评分", "已执行", 1, "已计算完整性、重复率、异常率和字段均分", "优先处理高风险字段和缺失值");
+        addAlgorithmStatus(list, "IQR异常值检测", numericFields.isEmpty() ? "条件不足" : "已执行", outliers.size(),
+                numericFields.isEmpty() ? "缺少数值/金额字段" : "已检查 " + numericFields.size() + " 个数值类字段，发现 " + outliers.size() + " 个异常样本",
+                numericFields.isEmpty() ? "上传包含金额、数量、评分等数值列的数据可启用异常检测" : "异常样本可结合业务规则复核");
+        addAlgorithmStatus(list, "Pearson相关性分析", numericFields.size() < 2 ? "条件不足" : correlations.isEmpty() ? "无明显结果" : "已执行", correlations.size(),
+                numericFields.size() < 2 ? "至少需要 2 个数值/金额字段" : correlations.isEmpty() ? "数值字段之间未发现明显线性相关" : "发现 " + correlations.size() + " 组字段相关关系",
+                numericFields.size() < 2 ? "增加多个数值指标后可分析指标关系" : "可用于解释指标联动关系");
+        addAlgorithmStatus(list, "K-Means聚类分析", clusters.isEmpty() ? "无明显结果" : "已执行", clusters.size(),
+                clusters.isEmpty() ? "当前样本不足或可编码字段不足" : "已基于数值/日期/类别/文本特征完成分群",
+                clusters.isEmpty() ? "至少保留 2 个字段和 4 行有效样本" : "可把分群中心特征作为用户/订单/样本画像依据");
+        addAlgorithmStatus(list, "线性回归趋势预测", forecasts.isEmpty() ? (dateFields.isEmpty() || numericFields.isEmpty() ? "条件不足" : "无明显结果") : "已执行", forecasts.size(),
+                forecasts.isEmpty() ? "需要日期字段和数值/金额字段，且至少 3 个有效日期点" : "已生成 " + forecasts.size() + " 个指标的趋势预测",
+                forecasts.isEmpty() ? "上传带时间列和连续数值指标的数据可启用预测" : "预测值适合作为趋势参考，不直接替代业务决策");
+        addAlgorithmStatus(list, "关联规则挖掘", lowCardinalityFields < 2 ? "条件不足" : associations.isEmpty() ? "无明显结果" : "已执行", associations.size(),
+                lowCardinalityFields < 2 ? "至少需要 2 个低基数字段" : associations.isEmpty() ? "未发现高置信度共现规则" : "发现 " + associations.size() + " 条字段取值关联规则",
+                lowCardinalityFields < 2 ? "状态、类别、标签、地区等字段更适合做关联规则" : "可用于解释标签、状态、类别之间的共现关系");
+        return list;
+    }
+
+    private void addAlgorithmStatus(List<Map<String, Object>> list, String name, String status, int resultCount, String reason, String suggestion) {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("name", name);
+        item.put("status", status);
+        item.put("resultCount", resultCount);
+        item.put("reason", reason);
+        item.put("suggestion", suggestion);
+        list.add(item);
+    }
     private List<Map<String, Object>> buildSmartClusters(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
         if (rows.size() < 4 || fields.size() < 2) {
             return Collections.emptyList();

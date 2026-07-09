@@ -553,6 +553,18 @@
               </Panel>
             </div>
 
+            <Panel v-if="selectedFileId && smartApplicability.length" title="算法适配概览" class="wide-panel">
+              <div class="algorithm-fit-grid">
+                <div v-for="item in smartApplicability" :key="item.name" :class="['algorithm-fit-card', item.status === '已执行' ? 'done' : item.status === '条件不足' ? 'blocked' : 'muted']">
+                  <div class="algorithm-fit-head">
+                    <b>{{ item.name }}</b>
+                    <el-tag :type="item.status === '已执行' ? 'success' : item.status === '条件不足' ? 'warning' : 'info'" effect="light">{{ item.status }}</el-tag>
+                  </div>
+                  <p>{{ item.reason }}</p>
+                  <span>{{ item.suggestion }}</span>
+                </div>
+              </div>
+            </Panel>
             <div v-if="selectedFileId" class="smart-two-column">
               <Panel title="字段识别与质量排行">
                 <el-table :data="smartFields" border class="data-table" height="360">
@@ -582,6 +594,18 @@
               </Panel>
             </div>
 
+            <Panel v-if="selectedFileId && smartApplicability.length" title="算法适配概览" class="wide-panel">
+              <div class="algorithm-fit-grid">
+                <div v-for="item in smartApplicability" :key="item.name" :class="['algorithm-fit-card', item.status === '已执行' ? 'done' : item.status === '条件不足' ? 'blocked' : 'muted']">
+                  <div class="algorithm-fit-head">
+                    <b>{{ item.name }}</b>
+                    <el-tag :type="item.status === '已执行' ? 'success' : item.status === '条件不足' ? 'warning' : 'info'" effect="light">{{ item.status }}</el-tag>
+                  </div>
+                  <p>{{ item.reason }}</p>
+                  <span>{{ item.suggestion }}</span>
+                </div>
+              </div>
+            </Panel>
             <div v-if="selectedFileId" class="smart-two-column">
               <Panel title="图表智能推荐">
                 <div class="smart-list compact-list">
@@ -1094,7 +1118,7 @@ const reportReady = ref(false)
 const tasks = ref([])
 const taskLoading = ref(false)
 const profile = ref({ fields: [] })
-const smartAnalysis = ref({ quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], algorithmChain: [] })
+const smartAnalysis = ref({ quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], applicability: [], algorithmChain: [] })
 const smartLoading = ref(false)
 const health = ref({})
 const maintenanceResult = ref(null)
@@ -1203,6 +1227,7 @@ const smartCorrelations = computed(() => smartAnalysis.value.correlations || [])
 const smartClusters = computed(() => smartAnalysis.value.clusters || [])
 const smartForecasts = computed(() => smartAnalysis.value.forecasts || [])
 const smartAssociations = computed(() => smartAnalysis.value.associations || [])
+const smartApplicability = computed(() => smartAnalysis.value.applicability || [])
 const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []
@@ -1738,7 +1763,7 @@ async function handleSmartFileSelect() {
 
 async function loadSmartAnalysis() {
   if (!selectedFileId.value) {
-    smartAnalysis.value = { quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], algorithmChain: [] }
+    smartAnalysis.value = { quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], applicability: [], algorithmChain: [] }
     return
   }
   smartLoading.value = true
