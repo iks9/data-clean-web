@@ -155,7 +155,7 @@
 
         <template v-if="active === 'preview'">
           <Panel title="数据预览">
-            <div v-if="!selectedFileId" class="empty-module">
+            <div v-if="!files.length" class="empty-module">
               <b>暂无可预览文件</b>
               <span>请先上传 Excel 或 CSV 文件，系统解析后即可分页查看数据。</span>
               <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
@@ -511,7 +511,7 @@
         <template v-if="active === 'smart'">
           <div class="smart-page">
             <Panel title="智能分析中心" class="wide-panel">
-              <div v-if="!selectedFileId" class="empty-module">
+              <div v-if="!files.length" class="empty-module">
                 <b>暂无可分析文件</b>
                 <span>请先上传结构化数据文件，系统会自动识别字段类型、计算质量评分并推荐清洗策略。</span>
                 <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
@@ -726,7 +726,7 @@
 
         <template v-if="active === 'report'">
           <Panel title="分析报告">
-            <div v-if="!selectedFileId" class="empty-module">
+            <div v-if="!files.length" class="empty-module">
               <b>暂无可生成报告的文件</b>
               <span>上传并完成预览或清洗后，可生成数据质量报告。</span>
               <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
@@ -1445,6 +1445,7 @@ function switchPage(key) {
     if (key === 'clean') await loadCleanTemplates()
     if (key === 'clean') await loadCleanRuleFlows()
     if (key === 'smart') {
+      if (!selectedFileId.value && files.value.length) selectedFileId.value = files.value[0].id
       await handleFileSelect()
       if (selectedFileId.value) await loadSmartAnalysis()
     }
