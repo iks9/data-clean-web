@@ -2474,6 +2474,78 @@ public class DataService {
         return list;
     }
 
+    private List<Map<String, Object>> buildSmartCorrelations(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
+        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        if (numericFields.size() < 2) {
+            return Collections.emptyList();
+        }
+        int maxFields = Math.min(numericFields.size(), 8);
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < maxFields; i++) {
+            for (int j = i + 1; j < maxFields; j++) {
+                String left = numericFields.get(i);
+                String right = numericFields.get(j);
+                List<Double> x = new ArrayList<Double>();
+                List<Double> y = new ArrayList<Double>();
+                for (Map<String, String> row : rows) {
+                    BigDecimal a = toNumber(row.get(left));
+                    BigDecimal b = toNumber(row.get(right));
+                    if (a != null && b != null) {
+                        x.add(a.doubleValue());
+                        y.add(b.doubleValue());
+                    }
+                }
+                if (x.size() < 3) {
+                    continue;
+                }
+                double r = pearson(x, y);
+                if (Double.isNaN(r)) {
+                    continue;
+                }
+                Map<String, Object> item = new LinkedHashMap<String, Object>();
+                item.put("fieldA", left);
+                item.put("fieldB", right);
+                item.put("correlation", round(r));
+                item.put("absCorrelation", round(Math.abs(r)));
+                item.put("sampleCount", x.size());
+                item.put("level", Math.abs(r) >= 0.7 ? "强相关" : Math.abs(r) >= 0.4 ? "中等相关" : "弱相关");
+                item.put("direction", r >= 0 ? "正相关" : "负相关");
+                result.add(item);
+            }
+        }
+        result.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                return Double.compare(asDouble(b.get("absCorrelation")), asDouble(a.get("absCorrelation")));
+            }
+        });
+        return result.size() > 20 ? new ArrayList<Map<String, Object>>(result.subList(0, 20)) : result;
+    }
+
+    private double pearson(List<Double> x, List<Double> y) {
+        int n = Math.min(x.size(), y.size());
+        if (n < 3) return Double.NaN;
+        double sumX = 0;
+        double sumY = 0;
+        for (int i = 0; i < n; i++) {
+            sumX += x.get(i);
+            sumY += y.get(i);
+        }
+        double avgX = sumX / n;
+        double avgY = sumY / n;
+        double numerator = 0;
+        double sx = 0;
+        double sy = 0;
+        for (int i = 0; i < n; i++) {
+            double dx = x.get(i) - avgX;
+            double dy = y.get(i) - avgY;
+            numerator += dx * dy;
+            sx += dx * dx;
+            sy += dy * dy;
+        }
+        if (sx == 0 || sy == 0) return Double.NaN;
+        return numerator / Math.sqrt(sx * sy);
+    }
     private List<Map<String, Object>> detectSmartOutliers(List<String> headers, List<Map<String, String>> rows, List<Map<String, Object>> fields, int limit) {
         Set<String> numericFields = new LinkedHashSet<String>();
         for (Map<String, Object> field : fields) {

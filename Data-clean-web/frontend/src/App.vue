@@ -595,17 +595,28 @@
                   </div>
                 </div>
               </Panel>
-              <Panel title="IQR 异常值检测">
-                <el-table :data="smartOutliers" border class="data-table" height="300">
-                  <el-table-column prop="rowIndex" label="行号" width="80" />
-                  <el-table-column prop="field" label="字段" min-width="140" />
-                  <el-table-column prop="value" label="异常值" min-width="120" />
-                  <el-table-column prop="lower" label="下界" width="100" />
-                  <el-table-column prop="upper" label="上界" width="100" />
-                  <el-table-column prop="reason" label="原因" min-width="150" />
+              <Panel title="相关性分析">
+                <el-table :data="smartCorrelations" border class="data-table" height="300">
+                  <el-table-column prop="fieldA" label="字段 A" min-width="130" />
+                  <el-table-column prop="fieldB" label="字段 B" min-width="130" />
+                  <el-table-column prop="correlation" label="相关系数" width="100" />
+                  <el-table-column prop="direction" label="方向" width="90" />
+                  <el-table-column prop="level" label="强度" width="100" />
+                  <el-table-column prop="sampleCount" label="样本数" width="90" />
                 </el-table>
               </Panel>
             </div>
+
+            <Panel v-if="selectedFileId" title="IQR 异常值检测" class="wide-panel">
+              <el-table :data="smartOutliers" border class="data-table" height="300">
+                <el-table-column prop="rowIndex" label="行号" width="80" />
+                <el-table-column prop="field" label="字段" min-width="140" />
+                <el-table-column prop="value" label="异常值" min-width="120" />
+                <el-table-column prop="lower" label="下界" width="100" />
+                <el-table-column prop="upper" label="上界" width="100" />
+                <el-table-column prop="reason" label="原因" min-width="150" />
+              </el-table>
+            </Panel>
           </div>
         </template>
         <template v-if="active === 'analysis'">
@@ -1125,6 +1136,7 @@ const smartFields = computed(() => smartAnalysis.value.fields || [])
 const smartRecommendations = computed(() => smartAnalysis.value.recommendations || [])
 const smartChartRecommendations = computed(() => smartAnalysis.value.chartRecommendations || [])
 const smartOutliers = computed(() => smartAnalysis.value.outliers || [])
+const smartCorrelations = computed(() => smartAnalysis.value.correlations || [])
 const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []
