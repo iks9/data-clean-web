@@ -475,12 +475,6 @@
                   <div><span>脱敏单元格</span><b>{{ cleanResult.maskedCells ?? 0 }}</b></div>
                 </div>
               </div>
-              <div class="version-toolbar">
-                <el-select v-model="selectedVersionId" clearable placeholder="选择历史版本">
-                  <el-option v-for="version in fileVersions" :key="version.id" :label="`版本 ${version.versionNo} / ${version.actionType} / ${version.rowCount} 行`" :value="version.id" />
-                </el-select>
-                <el-button plain :disabled="!selectedVersionId" @click="restoreSelectedVersion">恢复版本</el-button>
-              </div>
             </Panel>
           </div>
 
@@ -514,6 +508,106 @@
           </Panel>
         </template>
 
+        <template v-if="active === 'smart'">
+          <div class="smart-page">
+            <Panel title="智能分析中心" class="wide-panel">
+              <div v-if="!selectedFileId" class="empty-module">
+                <b>暂无可分析文件</b>
+                <span>请先上传结构化数据文件，系统会自动识别字段类型、计算质量评分并推荐清洗策略。</span>
+                <el-button type="primary" @click="switchPage('upload')">去上传文件</el-button>
+              </div>
+              <template v-else>
+                <div class="smart-toolbar">
+                  <ToolbarFileSelect v-model="selectedFileId" :files="files" @change="handleSmartFileSelect" />
+                  <el-button type="primary" :loading="smartLoading" @click="loadSmartAnalysis">运行智能分析</el-button>
+                </div>
+                <div class="smart-chain" v-if="smartAlgorithmChain.length">
+                  <el-tag v-for="item in smartAlgorithmChain" :key="item" type="info" effect="plain">{{ item }}</el-tag>
+                </div>
+              </template>
+            </Panel>
+
+            <div v-if="selectedFileId" class="smart-summary-grid">
+              <Panel title="综合质量评分">
+                <div class="smart-score-card">
+                  <b>{{ smartQuality.score ?? '-' }}</b>
+                  <span>{{ smartQuality.level || '等待分析' }}</span>
+                  <p>{{ smartQuality.description || '基于完整性、一致性、唯一性、异常率和重复率综合计算' }}</p>
+                </div>
+              </Panel>
+              <Panel title="质量指标">
+                <div class="smart-metrics">
+                  <div><span>缺失率</span><b>{{ smartQuality.missingRate ?? 0 }}%</b></div>
+                  <div><span>重复率</span><b>{{ smartQuality.duplicateRate ?? 0 }}%</b></div>
+                  <div><span>异常率</span><b>{{ smartQuality.outlierRate ?? 0 }}%</b></div>
+                  <div><span>字段均分</span><b>{{ smartQuality.avgFieldScore ?? 0 }}</b></div>
+                </div>
+              </Panel>
+              <Panel title="样本规模">
+                <div class="smart-metrics">
+                  <div><span>总行数</span><b>{{ smartAnalysis.rowCount || 0 }}</b></div>
+                  <div><span>抽样行数</span><b>{{ smartAnalysis.sampleRows || 0 }}</b></div>
+                  <div><span>字段数</span><b>{{ smartAnalysis.fieldCount || 0 }}</b></div>
+                  <div><span>异常样本</span><b>{{ smartOutliers.length }}</b></div>
+                </div>
+              </Panel>
+            </div>
+
+            <div v-if="selectedFileId" class="smart-two-column">
+              <Panel title="字段识别与质量排行">
+                <el-table :data="smartFields" border class="data-table" height="360">
+                  <el-table-column prop="name" label="字段名" min-width="160" />
+                  <el-table-column prop="type" label="识别类型" width="100" />
+                  <el-table-column prop="confidence" label="置信度" width="100">
+                    <template #default="scope">{{ scope.row.confidence }}%</template>
+                  </el-table-column>
+                  <el-table-column prop="qualityScore" label="质量分" width="100" />
+                  <el-table-column prop="missingRate" label="缺失率" width="100">
+                    <template #default="scope">{{ scope.row.missingRate }}%</template>
+                  </el-table-column>
+                  <el-table-column prop="outlierCount" label="异常数" width="90" />
+                </el-table>
+              </Panel>
+              <Panel title="智能清洗推荐">
+                <div class="smart-list">
+                  <div v-for="item in smartRecommendations" :key="`${item.title}-${item.field}-${item.reason}`" :class="['smart-item', item.level?.toLowerCase()]">
+                    <div>
+                      <b>{{ item.title }}</b>
+                      <span>{{ item.field }} · {{ item.algorithm }}</span>
+                    </div>
+                    <p>{{ item.reason }}</p>
+                    <em>{{ item.action }}</em>
+                  </div>
+                </div>
+              </Panel>
+            </div>
+
+            <div v-if="selectedFileId" class="smart-two-column">
+              <Panel title="图表智能推荐">
+                <div class="smart-list compact-list">
+                  <div v-for="item in smartChartRecommendations" :key="`${item.chartType}-${item.scene}`" class="smart-item">
+                    <div>
+                      <b>{{ item.chartType }}</b>
+                      <span>{{ item.scene }}</span>
+                    </div>
+                    <p>{{ item.reason }}</p>
+                    <em>维度：{{ item.dimension }}；指标：{{ item.measure }}</em>
+                  </div>
+                </div>
+              </Panel>
+              <Panel title="IQR 异常值检测">
+                <el-table :data="smartOutliers" border class="data-table" height="300">
+                  <el-table-column prop="rowIndex" label="行号" width="80" />
+                  <el-table-column prop="field" label="字段" min-width="140" />
+                  <el-table-column prop="value" label="异常值" min-width="120" />
+                  <el-table-column prop="lower" label="下界" width="100" />
+                  <el-table-column prop="upper" label="上界" width="100" />
+                  <el-table-column prop="reason" label="原因" min-width="150" />
+                </el-table>
+              </Panel>
+            </div>
+          </div>
+        </template>
         <template v-if="active === 'analysis'">
           <div class="analysis-layout">
             <Panel title="分析设置">
@@ -859,8 +953,8 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  Bell, DataAnalysis, Document, FolderOpened, Histogram, HomeFilled, MagicStick,
-  Search, Setting, Upload, UploadFilled, User, View
+  Bell, DataAnalysis, Document, FolderOpened, HomeFilled, MagicStick,
+  Search, Upload, UploadFilled, View
 } from '@element-plus/icons-vue'
 import { api } from './api'
 import FileTable from './components/FileTable.vue'
@@ -873,11 +967,9 @@ const menus = [
   { key: 'upload', label: '文件上传', icon: Upload },
   { key: 'preview', label: '数据预览', icon: View },
   { key: 'clean', label: '数据清洗', icon: MagicStick },
-  { key: 'analysis', label: '统计分析', icon: Histogram },
+  { key: 'smart', label: '智能分析', icon: DataAnalysis },
   { key: 'report', label: '分析报告', icon: Document },
   { key: 'tasks', label: '任务中心', icon: Document },
-  { key: 'system', label: '系统管理', icon: Setting },
-  { key: 'account', label: '账号管理', icon: User }
 ]
 
 const active = ref('dashboard')
@@ -928,6 +1020,8 @@ const reportReady = ref(false)
 const tasks = ref([])
 const taskLoading = ref(false)
 const profile = ref({ fields: [] })
+const smartAnalysis = ref({ quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], algorithmChain: [] })
+const smartLoading = ref(false)
 const health = ref({})
 const maintenanceResult = ref(null)
 const chartType = ref('auto')
@@ -1013,6 +1107,7 @@ const pageSubtitle = computed(() => {
     upload: '上传 Excel / CSV / TXT 文件并自动解析入库',
     preview: '分页查看字段和原始数据内容',
     clean: '配置清洗规则，处理空值、重复值和格式不统一问题',
+    smart: '自动识别字段类型、计算质量评分、检测异常值并推荐清洗与图表方案',
     analysis: '选择字段和聚合方式，生成动态可视化图表',
     report: '汇总数据质量、清洗结果与分析建议',
     tasks: '查看后台清洗和导出任务进度，下载已完成结果',
@@ -1025,6 +1120,12 @@ const filteredFiles = computed(() => {
   return files.value
 })
 const selectedFile = computed(() => files.value.find(f => f.id === selectedFileId.value))
+const smartQuality = computed(() => smartAnalysis.value.quality || {})
+const smartFields = computed(() => smartAnalysis.value.fields || [])
+const smartRecommendations = computed(() => smartAnalysis.value.recommendations || [])
+const smartChartRecommendations = computed(() => smartAnalysis.value.chartRecommendations || [])
+const smartOutliers = computed(() => smartAnalysis.value.outliers || [])
+const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []
   const candidates = fields.filter(field => field.unique > 1 && field.unique <= 30)
@@ -1331,16 +1432,12 @@ function switchPage(key) {
     if (key === 'preview' || key === 'clean') await handleFileSelect()
     if (key === 'clean') await loadCleanTemplates()
     if (key === 'clean') await loadCleanRuleFlows()
-    if (key === 'analysis') {
+    if (key === 'smart') {
       await handleFileSelect()
-      await loadAnalysis()
+      if (selectedFileId.value) await loadSmartAnalysis()
     }
     if (key === 'report') reportReady.value = false
     if (key === 'tasks') await loadTasks()
-    if (key === 'system') await refreshSystem(false)
-    if (key === 'account') {
-      await loadCurrentAccount()
-    }
   })
 }
 
@@ -1523,8 +1620,7 @@ async function saveEditRow(row) {
     cancelEditRow()
     await loadPreview()
     await loadProfile()
-    await loadFileVersions()
-    await refreshAll()
+      await refreshAll()
   } catch (e) {
     ElMessage.error(e.message || '保存行数据失败')
   } finally {
@@ -1549,7 +1645,6 @@ async function handleFileSelect() {
   previewPage.value = 1
   await loadPreview()
   await loadProfile()
-  await loadFileVersions()
   applyAnalysisDefaults()
 }
 
@@ -1557,6 +1652,25 @@ async function handleAnalysisFileSelect() {
   await handleFileSelect()
 }
 
+async function handleSmartFileSelect() {
+  await handleFileSelect()
+  await loadSmartAnalysis()
+}
+
+async function loadSmartAnalysis() {
+  if (!selectedFileId.value) {
+    smartAnalysis.value = { quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], algorithmChain: [] }
+    return
+  }
+  smartLoading.value = true
+  try {
+    smartAnalysis.value = await api.smartAnalysis(selectedFileId.value)
+  } catch (e) {
+    ElMessage.error(e.message || '智能分析失败')
+  } finally {
+    smartLoading.value = false
+  }
+}
 function selectAllCleanFields() {
   cleanRules.targetFields = [...(preview.value.headers || [])]
 }
@@ -1590,8 +1704,7 @@ async function runClean() {
     cleanResult.value = finishedTask.result || {}
     await loadPreview()
     await loadProfile()
-    await loadFileVersions()
-    await refreshAll()
+      await refreshAll()
     ElMessage.success('清洗完成，当前文件数据已刷新')
   } catch (e) {
     ElMessage.error(e.message || '提交清洗任务失败')
@@ -1988,10 +2101,10 @@ function openPreview(file) {
 
 function openAnalysis(file) {
   selectedFileId.value = file.id
-  active.value = 'analysis'
+  active.value = 'smart'
   nextTick(async () => {
     await handleFileSelect()
-    await loadAnalysis()
+    await loadSmartAnalysis()
   })
 }
 

@@ -182,6 +182,11 @@ public class DataController {
         return ApiResponse.ok(dataService.profile(id));
     }
 
+    @GetMapping("/files/{id}/smart-analysis")
+    public ApiResponse<Map<String, Object>> smartAnalysis(@PathVariable Long id) throws Exception {
+        return ApiResponse.ok(dataService.smartAnalysis(id));
+    }
+
     @PostMapping("/files/{id}/clean")
     public ApiResponse<Map<String, Object>> clean(@PathVariable Long id, @RequestBody CleanRequest request) throws Exception {
         return ApiResponse.ok(dataService.clean(id, request));

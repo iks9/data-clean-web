@@ -1537,3 +1537,135 @@ body {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+.smart-page {
+  display: grid;
+  gap: 18px;
+}
+
+.smart-toolbar {
+  display: grid;
+  grid-template-columns: minmax(260px, 420px) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.smart-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.smart-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, .8fr) minmax(340px, 1fr) minmax(340px, 1fr);
+  gap: 18px;
+}
+
+.smart-two-column {
+  display: grid;
+  grid-template-columns: minmax(520px, 1.35fr) minmax(360px, .85fr);
+  gap: 18px;
+}
+
+.smart-score-card b {
+  display: block;
+  font-size: 48px;
+  line-height: 1;
+  color: #0f172a;
+}
+
+.smart-score-card span {
+  display: inline-block;
+  margin-top: 10px;
+  color: #1677ff;
+  font-weight: 700;
+}
+
+.smart-score-card p {
+  margin: 14px 0 0;
+  color: #64748b;
+  line-height: 1.7;
+}
+
+.smart-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.smart-metrics div {
+  border: 1px solid #e6edf7;
+  background: #f8fbff;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.smart-metrics span {
+  display: block;
+  color: #64748b;
+  margin-bottom: 8px;
+}
+
+.smart-metrics b {
+  color: #0f172a;
+  font-size: 24px;
+}
+
+.smart-list {
+  display: grid;
+  gap: 12px;
+  max-height: 360px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.compact-list {
+  max-height: 300px;
+}
+
+.smart-item {
+  border: 1px solid #e6edf7;
+  background: #fff;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.smart-item.high {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.smart-item.medium {
+  border-color: #fed7aa;
+  background: #fffaf2;
+}
+
+.smart-item div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.smart-item b {
+  color: #0f172a;
+}
+
+.smart-item span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.smart-item p {
+  color: #334155;
+  margin: 10px 0 6px;
+  line-height: 1.6;
+}
+
+.smart-item em {
+  color: #1677ff;
+  font-style: normal;
+  font-size: 13px;
+}

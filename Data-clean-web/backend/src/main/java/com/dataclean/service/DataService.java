@@ -1508,6 +1508,33 @@ public class DataService {
         return result;
     }
 
+    public Map<String, Object> smartAnalysis(Long fileId) throws Exception {
+        DataFile file = ownedFile(fileId);
+        long totalRows = Math.max(safeLong(file.getRowCount()), rowRepository.countByFileId(fileId));
+        List<Map<String, String>> rows = rowsOfSample(fileId, PROFILE_SAMPLE_LIMIT);
+        List<String> headers = headersFor(fileId, rows);
+        List<Map<String, Object>> fields = buildSmartFieldProfiles(headers, rows);
+        List<Map<String, Object>> outliers = detectSmartOutliers(headers, rows, fields, 50);
+        Map<String, Object> quality = buildSmartQuality(file, rows, headers, fields, outliers);
+        List<Map<String, Object>> recommendations = buildSmartRecommendations(rows, fields, outliers);
+        List<Map<String, Object>> chartRecommendations = buildSmartChartRecommendations(fields);
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("file", file);
+        result.put("rowCount", totalRows);
+        result.put("sampleRows", rows.size());
+        result.put("sampleLimit", PROFILE_SAMPLE_LIMIT);
+        result.put("sampled", totalRows > rows.size());
+        result.put("fieldCount", headers.size());
+        result.put("quality", quality);
+        result.put("fields", fields);
+        result.put("outliers", outliers);
+        result.put("recommendations", recommendations);
+        result.put("chartRecommendations", chartRecommendations);
+        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "智能清洗推荐", "图表智能推荐"));
+        recordAudit("SMART_ANALYSIS", "FILE", fileId, "执行智能数据分析：" + file.getFileName());
+        return result;
+    }
     public byte[] exportCsv(Long fileId) throws Exception {
         ownedFile(fileId);
         List<Map<String, String>> rows = rowsOf(fileId);
@@ -1643,56 +1670,15 @@ public class DataService {
     }
 
     private DataFileVersion saveCurrentVersion(DataFile file, List<Map<String, String>> rows, String actionType) throws Exception {
-        DataFileVersion version = new DataFileVersion();
-        version.setFileId(file.getId());
-        version.setOwnerUsername(file.getOwnerUsername());
-        version.setVersionNo((int) versionRepository.countByFileIdAndOwnerUsername(file.getId(), file.getOwnerUsername()) + 1);
-        version.setActionType(actionType);
-        version.setRowCount((long) rows.size());
-        version.setFieldCount(rows.isEmpty() ? 0 : rows.get(0).keySet().size());
-        version.setMissingCells(countMissing(rows));
-        version.setDuplicateRows(countDuplicates(rows));
-        version.setCleanedRows(rows.size());
-        version.setStatus(file.getStatus());
-        version.setRowsJson(mapper.writeValueAsString(rows));
-        version.setCreatedAt(LocalDateTime.now());
-        return versionRepository.save(version);
+        // 历史快照不再保存整份行数据，避免大文件清洗时单条 SQL 超过 MySQL max_allowed_packet。
+        log.info("Skip inline file version snapshot, fileId={}, actionType={}, rows={}", file.getId(), actionType, rows == null ? 0 : rows.size());
+        return null;
     }
 
     private DataFileVersion saveCurrentVersionForFile(DataFile file, String actionType) throws Exception {
-        DataFileVersion version = new DataFileVersion();
-        version.setFileId(file.getId());
-        version.setOwnerUsername(file.getOwnerUsername());
-        version.setVersionNo((int) versionRepository.countByFileIdAndOwnerUsername(file.getId(), file.getOwnerUsername()) + 1);
-        version.setActionType(actionType);
-        version.setRowCount(file.getRowCount());
-        version.setFieldCount(file.getFieldCount());
-        version.setMissingCells(file.getMissingCells());
-        version.setDuplicateRows(file.getDuplicateRows());
-        version.setCleanedRows(file.getCleanedRows());
-        version.setStatus(file.getStatus());
-        StringBuilder rowsJson = new StringBuilder();
-        rowsJson.append("[");
-        boolean first = true;
-        int page = 0;
-        while (true) {
-            Page<DataRow> rowPage = rowRepository.findByFileIdOrderByRowIndexAsc(file.getId(), PageRequest.of(page, CLEAN_BATCH_SIZE));
-            if (rowPage.getContent().isEmpty()) {
-                break;
-            }
-            for (DataRow row : rowPage.getContent()) {
-                if (!first) {
-                    rowsJson.append(",");
-                }
-                rowsJson.append(row.getRowJson());
-                first = false;
-            }
-            page++;
-        }
-        rowsJson.append("]");
-        version.setRowsJson(rowsJson.toString());
-        version.setCreatedAt(LocalDateTime.now());
-        return versionRepository.save(version);
+        // 二次开发后弱化历史快照能力，聚焦智能分析与清洗算法，避免拼接超大 JSON。
+        log.info("Skip inline file version snapshot, fileId={}, actionType={}", file.getId(), actionType);
+        return null;
     }
 
     private void saveCleanedBatchIfNeeded(List<DataRow> rows) {
@@ -2338,6 +2324,328 @@ public class DataService {
         }
     }
 
+    private List<Map<String, Object>> buildSmartFieldProfiles(List<String> headers, List<Map<String, String>> rows) {
+        List<Map<String, Object>> fields = new ArrayList<Map<String, Object>>();
+        for (String header : headers) {
+            int missing = 0;
+            int nonEmpty = 0;
+            int numeric = 0;
+            int date = 0;
+            int phone = 0;
+            int idCard = 0;
+            int money = 0;
+            int separator = 0;
+            Set<String> unique = new LinkedHashSet<String>();
+            List<BigDecimal> numbers = new ArrayList<BigDecimal>();
+            for (Map<String, String> row : rows) {
+                String value = row.get(header);
+                if (value == null || value.trim().isEmpty()) {
+                    missing++;
+                    continue;
+                }
+                String text = value.trim();
+                nonEmpty++;
+                unique.add(text);
+                BigDecimal number = toNumber(text);
+                if (number != null) {
+                    numeric++;
+                    numbers.add(number);
+                }
+                if (looksLikeDate(text)) date++;
+                if (looksLikePhone(text)) phone++;
+                if (looksLikeIdCard(text)) idCard++;
+                if (looksLikeMoney(header, text)) money++;
+                if (hasMixedSeparators(text)) separator++;
+            }
+            double uniqueRate = nonEmpty == 0 ? 0 : unique.size() * 100.0 / nonEmpty;
+            String type = inferSmartType(header, nonEmpty, numeric, date, phone, idCard, money, unique.size());
+            double confidence = inferSmartConfidence(type, nonEmpty, numeric, date, phone, idCard, money, unique.size());
+            int outlierCount = countFieldOutliers(numbers);
+            double missingRate = rows.isEmpty() ? 0 : missing * 100.0 / rows.size();
+            double outlierRate = numbers.isEmpty() ? 0 : outlierCount * 100.0 / numbers.size();
+            double consistencyRate = confidence;
+            double fieldScore = clampScore(100 - missingRate * 0.35 - (100 - consistencyRate) * 0.35 - outlierRate * 0.30);
+
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("name", header);
+            item.put("type", type);
+            item.put("confidence", round(confidence));
+            item.put("qualityScore", round(fieldScore));
+            item.put("missing", missing);
+            item.put("missingRate", round(missingRate));
+            item.put("unique", unique.size());
+            item.put("uniqueRate", round(uniqueRate));
+            item.put("numericCount", numeric);
+            item.put("dateCount", date);
+            item.put("separatorCount", separator);
+            item.put("outlierCount", outlierCount);
+            item.put("sampleValues", sampleValues(unique, 5));
+            fields.add(item);
+        }
+        fields.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                return Double.compare(asDouble(a.get("qualityScore")), asDouble(b.get("qualityScore")));
+            }
+        });
+        return fields;
+    }
+
+    private Map<String, Object> buildSmartQuality(DataFile file, List<Map<String, String>> rows, List<String> headers, List<Map<String, Object>> fields, List<Map<String, Object>> outliers) throws Exception {
+        int cells = Math.max(rows.size() * Math.max(headers.size(), 1), 1);
+        double missingRate = countMissing(rows) * 100.0 / cells;
+        double duplicateRate = rows.isEmpty() ? 0 : countDuplicates(rows) * 100.0 / rows.size();
+        double avgFieldScore = 100;
+        if (!fields.isEmpty()) {
+            double sum = 0;
+            for (Map<String, Object> field : fields) {
+                sum += asDouble(field.get("qualityScore"));
+            }
+            avgFieldScore = sum / fields.size();
+        }
+        double outlierRate = rows.isEmpty() ? 0 : outliers.size() * 100.0 / rows.size();
+        double score = clampScore(avgFieldScore * 0.45 + (100 - missingRate) * 0.25 + (100 - duplicateRate) * 0.15 + (100 - outlierRate) * 0.15);
+        Map<String, Object> quality = new LinkedHashMap<String, Object>();
+        quality.put("score", round(score));
+        quality.put("level", score >= 90 ? "优秀" : score >= 75 ? "良好" : score >= 60 ? "一般" : "风险较高");
+        quality.put("missingRate", round(missingRate));
+        quality.put("duplicateRate", round(duplicateRate));
+        quality.put("outlierRate", round(outlierRate));
+        quality.put("avgFieldScore", round(avgFieldScore));
+        quality.put("missingCells", countMissing(rows));
+        quality.put("duplicateRows", countDuplicates(rows));
+        quality.put("outlierRows", outliers.size());
+        quality.put("description", "基于完整性、一致性、唯一性、异常率和重复率综合计算");
+        return quality;
+    }
+
+    private List<Map<String, Object>> buildSmartRecommendations(List<Map<String, String>> rows, List<Map<String, Object>> fields, List<Map<String, Object>> outliers) throws Exception {
+        List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
+        int duplicates = countDuplicates(rows);
+        if (duplicates > 0) {
+            list.add(recommendation("删除重复记录", "检测到 " + duplicates + " 条重复样本行", "启用删除完全重复行", "HIGH", "全表", "重复行识别"));
+        }
+        for (Map<String, Object> field : fields) {
+            String name = String.valueOf(field.get("name"));
+            String type = String.valueOf(field.get("type"));
+            double missingRate = asDouble(field.get("missingRate"));
+            int separatorCount = asInt(field.get("separatorCount"));
+            int outlierCount = asInt(field.get("outlierCount"));
+            double confidence = asDouble(field.get("confidence"));
+            if (missingRate >= 10) {
+                list.add(recommendation("缺失值处理", name + " 缺失率 " + round(missingRate) + "%", "按业务默认值、均值或众数填充", "HIGH", name, "完整性评估"));
+            }
+            if (("日期".equals(type) || "数值".equals(type) || "金额".equals(type)) && confidence < 95) {
+                list.add(recommendation("字段格式标准化", name + " 类型置信度 " + round(confidence) + "%", "启用日期/数字格式统一", "MEDIUM", name, "字段类型识别"));
+            }
+            if (separatorCount > 0) {
+                list.add(recommendation("多分隔符统一", name + " 存在 " + separatorCount + " 个混合分隔符样本", "统一为空格、英文逗号或业务指定符号", "MEDIUM", name, "文本格式检测"));
+            }
+            if ("手机号".equals(type) || "身份证".equals(type)) {
+                list.add(recommendation("敏感数据脱敏", name + " 被识别为" + type, "展示或导出时进行掩码处理", "HIGH", name, "敏感字段识别"));
+            }
+            if (outlierCount > 0) {
+                list.add(recommendation("异常值复核", name + " 检测到 " + outlierCount + " 个 IQR 异常值", "标记异常值并人工确认是否剔除", "MEDIUM", name, "IQR异常检测"));
+            }
+        }
+        if (list.isEmpty()) {
+            list.add(recommendation("保持当前数据", "未发现明显高风险质量问题", "可直接进入统计分析或报告导出", "LOW", "全表", "质量评分"));
+        }
+        return list;
+    }
+
+    private List<Map<String, Object>> buildSmartChartRecommendations(List<Map<String, Object>> fields) {
+        List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
+        List<String> dates = fieldsByType(fields, "日期");
+        List<String> numbers = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        List<String> categories = fieldsByType(fields, "类别");
+        if (!dates.isEmpty() && !numbers.isEmpty()) {
+            list.add(chartRecommendation("折线图", "日期字段 + 数值字段适合观察趋势", dates.get(0), numbers.get(0), "趋势分析"));
+        }
+        if (!categories.isEmpty()) {
+            list.add(chartRecommendation("横向条形图", "类别字段适合展示 TopN 分布", categories.get(0), "记录数", "分类分布"));
+            list.add(chartRecommendation("饼图", "类别数量较少时适合展示占比", categories.get(0), "记录数", "占比分析"));
+        }
+        if (numbers.size() >= 2) {
+            list.add(chartRecommendation("散点图", "两个数值字段可观察相关关系", numbers.get(0), numbers.get(1), "相关性分析"));
+            list.add(chartRecommendation("相关性热力图", "多个数值字段可计算相关系数矩阵", String.join("、", numbers.subList(0, Math.min(numbers.size(), 4))), "Pearson", "多指标关系"));
+        }
+        list.add(chartRecommendation("雷达图", "字段质量评分适合展示数据整体表现", "质量指标", "评分", "数据质量画像"));
+        return list;
+    }
+
+    private List<Map<String, Object>> detectSmartOutliers(List<String> headers, List<Map<String, String>> rows, List<Map<String, Object>> fields, int limit) {
+        Set<String> numericFields = new LinkedHashSet<String>();
+        for (Map<String, Object> field : fields) {
+            String type = String.valueOf(field.get("type"));
+            if ("数值".equals(type) || "金额".equals(type)) {
+                numericFields.add(String.valueOf(field.get("name")));
+            }
+        }
+        List<Map<String, Object>> outliers = new ArrayList<Map<String, Object>>();
+        for (String header : headers) {
+            if (!numericFields.contains(header)) continue;
+            List<BigDecimal> values = new ArrayList<BigDecimal>();
+            for (Map<String, String> row : rows) {
+                BigDecimal number = toNumber(row.get(header));
+                if (number != null) values.add(number);
+            }
+            if (values.size() < 4) continue;
+            Collections.sort(values);
+            BigDecimal q1 = percentile(values, 0.25);
+            BigDecimal q3 = percentile(values, 0.75);
+            BigDecimal iqr = q3.subtract(q1);
+            BigDecimal lower = q1.subtract(iqr.multiply(new BigDecimal("1.5")));
+            BigDecimal upper = q3.add(iqr.multiply(new BigDecimal("1.5")));
+            for (int i = 0; i < rows.size() && outliers.size() < limit; i++) {
+                BigDecimal number = toNumber(rows.get(i).get(header));
+                if (number == null) continue;
+                if (number.compareTo(lower) < 0 || number.compareTo(upper) > 0) {
+                    Map<String, Object> item = new LinkedHashMap<String, Object>();
+                    item.put("rowIndex", i + 1);
+                    item.put("field", header);
+                    item.put("value", number.stripTrailingZeros().toPlainString());
+                    item.put("lower", lower.setScale(2, BigDecimal.ROUND_HALF_UP));
+                    item.put("upper", upper.setScale(2, BigDecimal.ROUND_HALF_UP));
+                    item.put("reason", "超出 IQR 正常范围");
+                    outliers.add(item);
+                }
+            }
+        }
+        return outliers;
+    }
+
+    private int countFieldOutliers(List<BigDecimal> values) {
+        if (values.size() < 4) return 0;
+        List<BigDecimal> sorted = new ArrayList<BigDecimal>(values);
+        Collections.sort(sorted);
+        BigDecimal q1 = percentile(sorted, 0.25);
+        BigDecimal q3 = percentile(sorted, 0.75);
+        BigDecimal iqr = q3.subtract(q1);
+        BigDecimal lower = q1.subtract(iqr.multiply(new BigDecimal("1.5")));
+        BigDecimal upper = q3.add(iqr.multiply(new BigDecimal("1.5")));
+        int count = 0;
+        for (BigDecimal value : sorted) {
+            if (value.compareTo(lower) < 0 || value.compareTo(upper) > 0) count++;
+        }
+        return count;
+    }
+
+    private BigDecimal percentile(List<BigDecimal> sorted, double p) {
+        if (sorted.isEmpty()) return BigDecimal.ZERO;
+        int index = (int) Math.floor((sorted.size() - 1) * p);
+        return sorted.get(Math.max(0, Math.min(index, sorted.size() - 1)));
+    }
+
+    private String inferSmartType(String header, int nonEmpty, int numeric, int date, int phone, int idCard, int money, int unique) {
+        if (nonEmpty == 0) return "空字段";
+        if (phone * 1.0 / nonEmpty >= 0.8) return "手机号";
+        if (idCard * 1.0 / nonEmpty >= 0.8) return "身份证";
+        if (date * 1.0 / nonEmpty >= 0.7 || isDateField(header)) return "日期";
+        if (money * 1.0 / nonEmpty >= 0.7) return "金额";
+        if (numeric * 1.0 / nonEmpty >= 0.7 || isNumberField(header)) return "数值";
+        if (unique <= Math.max(20, nonEmpty * 0.3)) return "类别";
+        return "文本";
+    }
+
+    private double inferSmartConfidence(String type, int nonEmpty, int numeric, int date, int phone, int idCard, int money, int unique) {
+        if (nonEmpty == 0) return 0;
+        if ("手机号".equals(type)) return phone * 100.0 / nonEmpty;
+        if ("身份证".equals(type)) return idCard * 100.0 / nonEmpty;
+        if ("日期".equals(type)) return Math.max(date * 100.0 / nonEmpty, 70);
+        if ("金额".equals(type)) return money * 100.0 / nonEmpty;
+        if ("数值".equals(type)) return Math.max(numeric * 100.0 / nonEmpty, 70);
+        if ("类别".equals(type)) return Math.max(60, 100 - unique * 100.0 / nonEmpty);
+        return 60;
+    }
+
+    private boolean looksLikeDate(String value) {
+        String text = value == null ? "" : value.trim();
+        return text.matches("^\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}.*")
+                || text.matches("^\\d{8}$")
+                || text.matches("^\\d{1,2}/\\d{1,2}/\\d{4}.*");
+    }
+
+    private boolean looksLikePhone(String value) {
+        String digits = value == null ? "" : value.replaceAll("\\D", "");
+        return digits.matches("1\\d{10}");
+    }
+
+    private boolean looksLikeIdCard(String value) {
+        String text = value == null ? "" : value.trim();
+        return text.matches("\\d{15}|\\d{17}[0-9Xx]");
+    }
+
+    private boolean looksLikeMoney(String header, String value) {
+        String text = value == null ? "" : value.trim();
+        String name = header == null ? "" : header.toLowerCase(Locale.ROOT);
+        return text.matches(".*[￥¥$元].*") || containsAny(name, "金额", "价格", "费用", "amount", "price", "money");
+    }
+
+    private boolean hasMixedSeparators(String value) {
+        if (value == null) return false;
+        return value.matches(".*[，、/；;].*") || value.matches(".*\\S\\s{2,}\\S.*");
+    }
+
+    private double clampScore(double value) {
+        return Math.max(0, Math.min(100, value));
+    }
+
+    private double asDouble(Object value) {
+        if (value instanceof Number) return ((Number) value).doubleValue();
+        try { return Double.parseDouble(String.valueOf(value)); } catch (Exception e) { return 0; }
+    }
+
+    private int asInt(Object value) {
+        if (value instanceof Number) return ((Number) value).intValue();
+        try { return Integer.parseInt(String.valueOf(value)); } catch (Exception e) { return 0; }
+    }
+
+    private List<String> sampleValues(Set<String> unique, int limit) {
+        List<String> samples = new ArrayList<String>();
+        for (String value : unique) {
+            if (samples.size() >= limit) break;
+            samples.add(value);
+        }
+        return samples;
+    }
+
+    private Map<String, Object> recommendation(String title, String reason, String action, String level, String field, String algorithm) {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("title", title);
+        item.put("reason", reason);
+        item.put("action", action);
+        item.put("level", level);
+        item.put("field", field);
+        item.put("algorithm", algorithm);
+        return item;
+    }
+
+    private Map<String, Object> chartRecommendation(String chartType, String reason, String dimension, String measure, String scene) {
+        Map<String, Object> item = new LinkedHashMap<String, Object>();
+        item.put("chartType", chartType);
+        item.put("reason", reason);
+        item.put("dimension", dimension);
+        item.put("measure", measure);
+        item.put("scene", scene);
+        return item;
+    }
+
+    private List<String> fieldsByType(List<Map<String, Object>> fields, String type) {
+        List<String> result = new ArrayList<String>();
+        for (Map<String, Object> field : fields) {
+            if (type.equals(String.valueOf(field.get("type")))) result.add(String.valueOf(field.get("name")));
+        }
+        return result;
+    }
+
+    private List<String> fieldsByTypes(List<Map<String, Object>> fields, List<String> types) {
+        List<String> result = new ArrayList<String>();
+        for (Map<String, Object> field : fields) {
+            if (types.contains(String.valueOf(field.get("type")))) result.add(String.valueOf(field.get("name")));
+        }
+        return result;
+    }
     private String extension(String filename) {
         int index = filename.lastIndexOf('.');
         return index < 0 ? "" : filename.substring(index + 1);

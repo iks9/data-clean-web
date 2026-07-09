@@ -65,6 +65,7 @@ export const api = {
   preview: (id, page = 1, size = 10, filters = {}) => http.get(`/files/${id}/preview`, { params: { page, size, ...filters } }),
   updateRow: (id, rowIndex, payload) => http.patch(`/files/${id}/rows/${rowIndex}`, payload),
   profile: (id) => http.get(`/files/${id}/profile`),
+  smartAnalysis: (id) => http.get(`/files/${id}/smart-analysis`),
   clean: (id, payload) => http.post(`/files/${id}/clean`, payload),
   cleanAsync: (id, payload) => http.post(`/files/${id}/clean/async`, payload),
   cleanPreview: (id, payload, size = 20) => http.post(`/files/${id}/clean/preview`, payload, { params: { size } }),
