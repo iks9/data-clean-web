@@ -2648,7 +2648,13 @@ function renderAnalysisChart(labels, values) {
         formatter: formatAxisLabel
       }
     },
-    yAxis: { type: 'value' },
+    yAxis: {
+      type: 'value',
+      axisLabel: {
+        color: '#5b667a',
+        formatter: value => Number(value).toLocaleString()
+      }
+    },
     series: [{
       name: '分析结果',
       type: resolvedChartType,
@@ -2772,10 +2778,16 @@ function renderLine(el, rows) {
     return
   }
   chart.setOption({
-    grid: { left: 42, right: 18, top: 32, bottom: 36 },
+    grid: { left: 10, right: 18, top: 32, bottom: 36, containLabel: true },
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', data: rows.map(i => i.date), boundaryGap: false },
-    yAxis: { type: 'value' },
+    yAxis: {
+      type: 'value',
+      axisLabel: {
+        color: '#5b667a',
+        formatter: value => Number(value).toLocaleString()
+      }
+    },
     series: [{ name: '数据行数', type: 'line', smooth: true, data: rows.map(i => i.value), areaStyle: { color: 'rgba(22,119,255,.12)' }, lineStyle: { width: 3 }, itemStyle: { color: '#1677ff' } }]
   })
 }
@@ -2803,7 +2815,13 @@ function renderBar(el, labels, values, name) {
         formatter: formatAxisLabel
       }
     },
-    yAxis: { type: 'value' },
+    yAxis: {
+      type: 'value',
+      axisLabel: {
+        color: '#5b667a',
+        formatter: value => Number(value).toLocaleString()
+      }
+    },
     series: [{ name, type: 'bar', data: values, barWidth: 34, itemStyle: { color: '#1677ff', borderRadius: [6, 6, 0, 0] } }]
   })
 }
