@@ -631,6 +631,21 @@
                 </el-table-column>
               </el-table>
             </Panel>
+            <Panel v-if="selectedFileId && smartAssociations.length" title="关联规则挖掘" class="wide-panel">
+              <el-table :data="smartAssociations" border class="data-table" height="300">
+                <el-table-column prop="antecedent" label="前置条件" min-width="220" />
+                <el-table-column prop="consequent" label="关联结果" min-width="220" />
+                <el-table-column prop="support" label="支持度" width="100">
+                  <template #default="scope">{{ scope.row.support }}%</template>
+                </el-table-column>
+                <el-table-column prop="confidence" label="置信度" width="100">
+                  <template #default="scope">{{ scope.row.confidence }}%</template>
+                </el-table-column>
+                <el-table-column prop="lift" label="提升度" width="100" />
+                <el-table-column prop="sampleCount" label="样本数" width="90" />
+                <el-table-column prop="explanation" label="智能解释" min-width="300" />
+              </el-table>
+            </Panel>
             <Panel v-if="selectedFileId && smartForecasts.length" title="线性回归趋势预测" class="wide-panel">
               <div v-if="!smartForecasts.length" class="empty-module compact">
                 <b>暂无可预测趋势</b>
@@ -1079,7 +1094,7 @@ const reportReady = ref(false)
 const tasks = ref([])
 const taskLoading = ref(false)
 const profile = ref({ fields: [] })
-const smartAnalysis = ref({ quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], algorithmChain: [] })
+const smartAnalysis = ref({ quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], algorithmChain: [] })
 const smartLoading = ref(false)
 const health = ref({})
 const maintenanceResult = ref(null)
@@ -1187,6 +1202,7 @@ const smartOutliers = computed(() => smartAnalysis.value.outliers || [])
 const smartCorrelations = computed(() => smartAnalysis.value.correlations || [])
 const smartClusters = computed(() => smartAnalysis.value.clusters || [])
 const smartForecasts = computed(() => smartAnalysis.value.forecasts || [])
+const smartAssociations = computed(() => smartAnalysis.value.associations || [])
 const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []
@@ -1722,7 +1738,7 @@ async function handleSmartFileSelect() {
 
 async function loadSmartAnalysis() {
   if (!selectedFileId.value) {
-    smartAnalysis.value = { quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], algorithmChain: [] }
+    smartAnalysis.value = { quality: {}, fields: [], recommendations: [], chartRecommendations: [], outliers: [], correlations: [], clusters: [], forecasts: [], associations: [], algorithmChain: [] }
     return
   }
   smartLoading.value = true

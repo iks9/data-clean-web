@@ -1521,6 +1521,7 @@ public class DataService {
         List<Map<String, Object>> correlations = buildSmartCorrelations(rows, fields);
         List<Map<String, Object>> clusters = buildSmartClusters(rows, fields);
         List<Map<String, Object>> forecasts = buildSmartForecasts(rows, fields);
+        List<Map<String, Object>> associations = buildSmartAssociations(rows, fields);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -1537,7 +1538,8 @@ public class DataService {
         result.put("correlations", correlations);
         result.put("clusters", clusters);
         result.put("forecasts", forecasts);
-        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "线性回归趋势预测", "智能清洗推荐", "图表智能推荐"));
+        result.put("associations", associations);
+        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "线性回归趋势预测", "关联规则挖掘", "智能清洗推荐", "图表智能推荐"));
         recordAudit("SMART_ANALYSIS", "FILE", fileId, "执行智能数据分析：" + file.getFileName());
         return result;
     }
@@ -2688,6 +2690,132 @@ public class DataService {
         double[] target = new double[source.length];
         System.arraycopy(source, 0, target, 0, source.length);
         return target;
+    }
+    private List<Map<String, Object>> buildSmartAssociations(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
+        if (rows.size() < 4 || fields.size() < 2) {
+            return Collections.emptyList();
+        }
+        List<String> candidateFields = new ArrayList<String>();
+        for (Map<String, Object> field : fields) {
+            String name = String.valueOf(field.get("name"));
+            String type = String.valueOf(field.get("type"));
+            int unique = asInt(field.get("unique"));
+            if (("数值".equals(type) || "金额".equals(type)) && unique > 20) {
+                continue;
+            }
+            if (unique > 1 && unique <= 80 && !candidateFields.contains(name)) {
+                candidateFields.add(name);
+            }
+            if (candidateFields.size() >= 8) {
+                break;
+            }
+        }
+        if (candidateFields.size() < 2) {
+            for (Map<String, Object> field : fields) {
+                String name = String.valueOf(field.get("name"));
+                if (!candidateFields.contains(name)) {
+                    candidateFields.add(name);
+                }
+                if (candidateFields.size() >= 4) {
+                    break;
+                }
+            }
+        }
+        if (candidateFields.size() < 2) {
+            return Collections.emptyList();
+        }
+
+        Map<String, Integer> itemCounts = new LinkedHashMap<String, Integer>();
+        Map<String, Integer> pairCounts = new LinkedHashMap<String, Integer>();
+        int transactionCount = 0;
+        for (Map<String, String> row : rows) {
+            List<String> items = new ArrayList<String>();
+            for (String field : candidateFields) {
+                String value = row.get(field);
+                String normalized = normalizeAssociationValue(value);
+                if (normalized != null) {
+                    items.add(field + "=" + normalized);
+                }
+            }
+            if (items.size() < 2) {
+                continue;
+            }
+            transactionCount++;
+            Collections.sort(items);
+            for (String item : items) {
+                itemCounts.put(item, itemCounts.containsKey(item) ? itemCounts.get(item) + 1 : 1);
+            }
+            for (int i = 0; i < items.size(); i++) {
+                for (int j = i + 1; j < items.size(); j++) {
+                    String pairKey = items.get(i) + "\u0001" + items.get(j);
+                    pairCounts.put(pairKey, pairCounts.containsKey(pairKey) ? pairCounts.get(pairKey) + 1 : 1);
+                }
+            }
+        }
+        if (transactionCount < 4) {
+            return Collections.emptyList();
+        }
+        int minSupport = Math.max(2, (int) Math.ceil(transactionCount * 0.03));
+        List<Map<String, Object>> rules = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, Integer> entry : pairCounts.entrySet()) {
+            int pairCount = entry.getValue();
+            if (pairCount < minSupport) {
+                continue;
+            }
+            String[] pair = entry.getKey().split("\\u0001", 2);
+            if (pair.length != 2) {
+                continue;
+            }
+            addAssociationRule(rules, pair[0], pair[1], pairCount, itemCounts, transactionCount);
+            addAssociationRule(rules, pair[1], pair[0], pairCount, itemCounts, transactionCount);
+        }
+        rules.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int liftCompare = Double.compare(asDouble(b.get("lift")), asDouble(a.get("lift")));
+                if (liftCompare != 0) return liftCompare;
+                return Double.compare(asDouble(b.get("confidence")), asDouble(a.get("confidence")));
+            }
+        });
+        return rules.size() > 20 ? new ArrayList<Map<String, Object>>(rules.subList(0, 20)) : rules;
+    }
+
+    private void addAssociationRule(List<Map<String, Object>> rules, String antecedent, String consequent, int pairCount, Map<String, Integer> itemCounts, int transactionCount) {
+        int leftCount = itemCounts.containsKey(antecedent) ? itemCounts.get(antecedent) : 0;
+        int rightCount = itemCounts.containsKey(consequent) ? itemCounts.get(consequent) : 0;
+        if (leftCount == 0 || rightCount == 0) {
+            return;
+        }
+        double support = pairCount * 100D / transactionCount;
+        double confidence = pairCount * 100D / leftCount;
+        double lift = (pairCount * 1D / leftCount) / (rightCount * 1D / transactionCount);
+        if (confidence < 45 || lift < 1.05) {
+            return;
+        }
+        Map<String, Object> rule = new LinkedHashMap<String, Object>();
+        rule.put("antecedent", antecedent);
+        rule.put("consequent", consequent);
+        rule.put("support", round(support));
+        rule.put("confidence", round(confidence));
+        rule.put("lift", round(lift));
+        rule.put("sampleCount", pairCount);
+        rule.put("explanation", "当 " + antecedent + " 出现时，" + consequent + " 出现概率更高");
+        rules.add(rule);
+    }
+
+    private String normalizeAssociationValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        String text = value.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        text = text.replaceAll("\\s+", " ");
+        if (text.length() > 30) {
+            text = text.substring(0, 30);
+        }
+        return text;
     }
     private List<Map<String, Object>> buildSmartForecasts(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
         List<String> dateFields = fieldsByType(fields, "日期");
