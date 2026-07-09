@@ -631,6 +631,30 @@
                 </el-table-column>
               </el-table>
             </Panel>
+            <Panel v-if="selectedFileId" title="线性回归趋势预测" class="wide-panel">
+              <div v-if="!smartForecasts.length" class="empty-module compact">
+                <b>暂无可预测趋势</b>
+                <span>需要同时存在日期字段和数值/金额字段，且至少有 3 个有效日期点。</span>
+              </div>
+              <el-table v-else :data="smartForecasts" border class="data-table" height="300">
+                <el-table-column prop="measureField" label="预测指标" min-width="150" />
+                <el-table-column prop="dateField" label="时间字段" min-width="140" />
+                <el-table-column prop="direction" label="趋势" width="90" />
+                <el-table-column prop="confidence" label="可信度" width="90" />
+                <el-table-column prop="r2" label="R²" width="90" />
+                <el-table-column prop="samplePoints" label="日期点" width="90" />
+                <el-table-column label="未来预测" min-width="320">
+                  <template #default="scope">
+                    <div class="forecast-point-tags">
+                      <el-tag v-for="point in scope.row.predictions" :key="`${scope.row.measureField}-${point.date}`" effect="plain">
+                        {{ point.date }}：{{ point.value }}
+                      </el-tag>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="description" label="智能解释" min-width="260" />
+              </el-table>
+            </Panel>
             <Panel v-if="selectedFileId" title="IQR 异常值检测" class="wide-panel">
               <el-table :data="smartOutliers" border class="data-table" height="300">
                 <el-table-column prop="rowIndex" label="行号" width="80" />
@@ -1162,6 +1186,7 @@ const smartChartRecommendations = computed(() => smartAnalysis.value.chartRecomm
 const smartOutliers = computed(() => smartAnalysis.value.outliers || [])
 const smartCorrelations = computed(() => smartAnalysis.value.correlations || [])
 const smartClusters = computed(() => smartAnalysis.value.clusters || [])
+const smartForecasts = computed(() => smartAnalysis.value.forecasts || [])
 const smartAlgorithmChain = computed(() => smartAnalysis.value.algorithmChain || [])
 const dimensionFields = computed(() => {
   const fields = profile.value.fields || []

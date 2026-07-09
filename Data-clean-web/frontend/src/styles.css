@@ -1684,3 +1684,18 @@ body {
   line-height: 1.4;
   padding: 5px 9px;
 }
+.forecast-point-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.forecast-point-tags .el-tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+  line-height: 1.4;
+  padding: 5px 9px;
+}

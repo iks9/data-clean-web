@@ -1520,6 +1520,7 @@ public class DataService {
         List<Map<String, Object>> chartRecommendations = buildSmartChartRecommendations(fields);
         List<Map<String, Object>> correlations = buildSmartCorrelations(rows, fields);
         List<Map<String, Object>> clusters = buildSmartClusters(rows, fields);
+        List<Map<String, Object>> forecasts = buildSmartForecasts(rows, fields);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("file", file);
@@ -1535,7 +1536,8 @@ public class DataService {
         result.put("chartRecommendations", chartRecommendations);
         result.put("correlations", correlations);
         result.put("clusters", clusters);
-        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "智能清洗推荐", "图表智能推荐"));
+        result.put("forecasts", forecasts);
+        result.put("algorithmChain", Arrays.asList("字段类型识别", "数据质量评分", "IQR异常值检测", "Pearson相关性分析", "K-Means聚类分析", "线性回归趋势预测", "智能清洗推荐", "图表智能推荐"));
         recordAudit("SMART_ANALYSIS", "FILE", fileId, "执行智能数据分析：" + file.getFileName());
         return result;
     }
@@ -2639,6 +2641,154 @@ public class DataService {
         double[] target = new double[source.length];
         System.arraycopy(source, 0, target, 0, source.length);
         return target;
+    }
+    private List<Map<String, Object>> buildSmartForecasts(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
+        List<String> dateFields = fieldsByType(fields, "日期");
+        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        if (dateFields.isEmpty() || numericFields.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String dateField = dateFields.get(0);
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        int maxMeasures = Math.min(numericFields.size(), 3);
+        for (int m = 0; m < maxMeasures; m++) {
+            String measure = numericFields.get(m);
+            TreeMap<LocalDate, double[]> daily = new TreeMap<LocalDate, double[]>();
+            for (Map<String, String> row : rows) {
+                LocalDate date = parseSmartDate(row.get(dateField));
+                BigDecimal number = toNumber(row.get(measure));
+                if (date == null || number == null) {
+                    continue;
+                }
+                double[] bucket = daily.get(date);
+                if (bucket == null) {
+                    bucket = new double[] {0, 0};
+                    daily.put(date, bucket);
+                }
+                bucket[0] += number.doubleValue();
+                bucket[1] += 1;
+            }
+            if (daily.size() < 3) {
+                continue;
+            }
+            List<LocalDate> dates = new ArrayList<LocalDate>(daily.keySet());
+            List<Double> x = new ArrayList<Double>();
+            List<Double> y = new ArrayList<Double>();
+            LocalDate firstDate = dates.get(0);
+            for (LocalDate date : dates) {
+                double[] bucket = daily.get(date);
+                x.add((double) Duration.between(firstDate.atStartOfDay(), date.atStartOfDay()).toDays());
+                y.add(bucket[0] / Math.max(1D, bucket[1]));
+            }
+            Map<String, Object> model = linearRegression(x, y);
+            double slope = asDouble(model.get("slope"));
+            double intercept = asDouble(model.get("intercept"));
+            double r2 = asDouble(model.get("r2"));
+            int stepDays = averageDateStep(dates);
+            LocalDate lastDate = dates.get(dates.size() - 1);
+            List<Map<String, Object>> history = new ArrayList<Map<String, Object>>();
+            int historyStart = Math.max(0, dates.size() - 8);
+            for (int i = historyStart; i < dates.size(); i++) {
+                Map<String, Object> point = new LinkedHashMap<String, Object>();
+                point.put("date", dates.get(i).toString());
+                point.put("value", round(y.get(i)));
+                history.add(point);
+            }
+            List<Map<String, Object>> predictions = new ArrayList<Map<String, Object>>();
+            for (int i = 1; i <= 3; i++) {
+                LocalDate forecastDate = lastDate.plusDays((long) stepDays * i);
+                double forecastX = Duration.between(firstDate.atStartOfDay(), forecastDate.atStartOfDay()).toDays();
+                double predicted = intercept + slope * forecastX;
+                Map<String, Object> point = new LinkedHashMap<String, Object>();
+                point.put("date", forecastDate.toString());
+                point.put("value", round(predicted));
+                predictions.add(point);
+            }
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("dateField", dateField);
+            item.put("measureField", measure);
+            item.put("samplePoints", dates.size());
+            item.put("slope", round(slope));
+            item.put("r2", round(r2));
+            item.put("direction", slope > 0 ? "上升" : slope < 0 ? "下降" : "平稳");
+            item.put("confidence", r2 >= 0.7 ? "较高" : r2 >= 0.4 ? "中等" : "偏低");
+            item.put("history", history);
+            item.put("predictions", predictions);
+            item.put("description", measure + " 随 " + dateField + " 呈" + String.valueOf(item.get("direction")) + "趋势，R²=" + round(r2));
+            result.add(item);
+        }
+        return result;
+    }
+
+    private LocalDate parseSmartDate(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        String normalized = normalizeDateValue(value.trim());
+        if (normalized == null || normalized.length() < 10) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(normalized.substring(0, 10));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Map<String, Object> linearRegression(List<Double> x, List<Double> y) {
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        int n = Math.min(x.size(), y.size());
+        if (n < 2) {
+            result.put("slope", 0D);
+            result.put("intercept", 0D);
+            result.put("r2", 0D);
+            return result;
+        }
+        double sumX = 0;
+        double sumY = 0;
+        for (int i = 0; i < n; i++) {
+            sumX += x.get(i);
+            sumY += y.get(i);
+        }
+        double avgX = sumX / n;
+        double avgY = sumY / n;
+        double numerator = 0;
+        double denominator = 0;
+        for (int i = 0; i < n; i++) {
+            double dx = x.get(i) - avgX;
+            numerator += dx * (y.get(i) - avgY);
+            denominator += dx * dx;
+        }
+        double slope = denominator == 0 ? 0 : numerator / denominator;
+        double intercept = avgY - slope * avgX;
+        double ssTotal = 0;
+        double ssResidual = 0;
+        for (int i = 0; i < n; i++) {
+            double predicted = intercept + slope * x.get(i);
+            ssTotal += Math.pow(y.get(i) - avgY, 2);
+            ssResidual += Math.pow(y.get(i) - predicted, 2);
+        }
+        double r2 = ssTotal == 0 ? 0 : Math.max(0, 1 - ssResidual / ssTotal);
+        result.put("slope", slope);
+        result.put("intercept", intercept);
+        result.put("r2", r2);
+        return result;
+    }
+
+    private int averageDateStep(List<LocalDate> dates) {
+        if (dates.size() < 2) {
+            return 1;
+        }
+        long total = 0;
+        int count = 0;
+        for (int i = 1; i < dates.size(); i++) {
+            long diff = Duration.between(dates.get(i - 1).atStartOfDay(), dates.get(i).atStartOfDay()).toDays();
+            if (diff > 0) {
+                total += diff;
+                count++;
+            }
+        }
+        return count == 0 ? 1 : Math.max(1, (int) Math.round(total * 1D / count));
     }
     private List<Map<String, Object>> buildSmartCorrelations(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
         List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
