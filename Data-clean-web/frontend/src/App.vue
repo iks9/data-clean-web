@@ -610,7 +610,7 @@
             <Panel v-if="selectedFileId" title="K-Means 聚类分析" class="wide-panel">
               <div v-if="!smartClusters.length" class="empty-module compact">
                 <b>暂无可聚类数据</b>
-                <span>至少需要 2 个数值/金额字段和 4 行有效样本，系统才会执行 K-Means 分群。</span>
+                <span>至少需要 2 个可编码字段和 4 行有效样本；数值不足时会自动使用日期、类别、文本长度等特征。</span>
               </div>
               <el-table v-else :data="smartClusters" border class="data-table" height="300">
                 <el-table-column prop="cluster" label="分群" width="100" />
@@ -631,7 +631,7 @@
                 </el-table-column>
               </el-table>
             </Panel>
-            <Panel v-if="selectedFileId" title="线性回归趋势预测" class="wide-panel">
+            <Panel v-if="selectedFileId && smartForecasts.length" title="线性回归趋势预测" class="wide-panel">
               <div v-if="!smartForecasts.length" class="empty-module compact">
                 <b>暂无可预测趋势</b>
                 <span>需要同时存在日期字段和数值/金额字段，且至少有 3 个有效日期点。</span>

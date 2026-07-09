@@ -2481,12 +2481,35 @@ public class DataService {
     }
 
     private List<Map<String, Object>> buildSmartClusters(List<Map<String, String>> rows, List<Map<String, Object>> fields) {
-        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
-        if (numericFields.size() < 2 || rows.size() < 4) {
+        if (rows.size() < 4 || fields.size() < 2) {
             return Collections.emptyList();
         }
-        int dimensionCount = Math.min(numericFields.size(), 4);
-        List<String> dimensions = new ArrayList<String>(numericFields.subList(0, dimensionCount));
+        Map<String, String> fieldTypes = new LinkedHashMap<String, String>();
+        List<String> numericFields = fieldsByTypes(fields, Arrays.asList("数值", "金额"));
+        List<String> dimensions = new ArrayList<String>();
+        for (String field : numericFields) {
+            if (!dimensions.contains(field)) {
+                dimensions.add(field);
+            }
+        }
+        for (Map<String, Object> field : fields) {
+            String name = String.valueOf(field.get("name"));
+            String type = String.valueOf(field.get("type"));
+            fieldTypes.put(name, type);
+            if (dimensions.size() >= 4) {
+                continue;
+            }
+            if (!dimensions.contains(name)) {
+                dimensions.add(name);
+            }
+        }
+        if (dimensions.size() < 2) {
+            return Collections.emptyList();
+        }
+        int dimensionCount = Math.min(dimensions.size(), 4);
+        dimensions = new ArrayList<String>(dimensions.subList(0, dimensionCount));
+        String mode = numericFields.size() >= 2 ? "数值字段聚类" : "通用字段编码聚类";
+
         List<double[]> rawVectors = new ArrayList<double[]>();
         List<Integer> rowIndexes = new ArrayList<Integer>();
         double[] min = new double[dimensionCount];
@@ -2499,12 +2522,13 @@ public class DataService {
             double[] vector = new double[dimensionCount];
             boolean complete = true;
             for (int j = 0; j < dimensionCount; j++) {
-                BigDecimal number = toNumber(row.get(dimensions.get(j)));
-                if (number == null) {
+                String dimension = dimensions.get(j);
+                Double value = smartClusterFeature(row.get(dimension), fieldTypes.get(dimension));
+                if (value == null || Double.isNaN(value) || Double.isInfinite(value)) {
                     complete = false;
                     break;
                 }
-                vector[j] = number.doubleValue();
+                vector[j] = value;
                 min[j] = Math.min(min[j], vector[j]);
                 max[j] = Math.max(max[j], vector[j]);
             }
@@ -2586,21 +2610,23 @@ public class DataService {
             double strongestValue = Double.NEGATIVE_INFINITY;
             for (int j = 0; j < dimensionCount; j++) {
                 double avg = center[j] / count;
-                centerMap.put(dimensions.get(j), round(avg));
+                String dimension = dimensions.get(j);
+                centerMap.put(dimension, round(avg));
                 double normalized = max[j] == min[j] ? 0 : (avg - min[j]) / (max[j] - min[j]);
                 if (normalized > strongestValue) {
                     strongestValue = normalized;
-                    strongestField = dimensions.get(j);
+                    strongestField = dimension;
                 }
             }
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("cluster", "第" + (result.size() + 1) + "类");
+            item.put("mode", mode);
             item.put("size", count);
             item.put("ratio", round(count * 100D / n));
             item.put("dimensions", dimensions);
             item.put("center", centerMap);
             item.put("sampleRows", samples);
-            item.put("feature", strongestField + " 特征较突出，可作为分群解释变量");
+            item.put("feature", strongestField + " 特征差异较明显，可作为分群解释变量");
             result.add(item);
         }
         result.sort(new Comparator<Map<String, Object>>() {
@@ -2613,6 +2639,27 @@ public class DataService {
             result.get(i).put("cluster", "第" + (i + 1) + "类");
         }
         return result;
+    }
+
+    private Double smartClusterFeature(String value, String type) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        BigDecimal number = toNumber(value);
+        if (number != null) {
+            return number.doubleValue();
+        }
+        LocalDate date = parseSmartDate(value);
+        if (date != null) {
+            return (double) Duration.between(LocalDate.of(1970, 1, 1).atStartOfDay(), date.atStartOfDay()).toDays();
+        }
+        String text = value.trim();
+        double lengthFeature = Math.min(200, text.length());
+        double hashFeature = Math.abs(text.hashCode() % 10000) / 10000D;
+        if ("类别".equals(type) || text.length() <= 40) {
+            return hashFeature * 100;
+        }
+        return lengthFeature + hashFeature;
     }
 
     private int nearestCluster(double[] vector, double[][] centroids) {
